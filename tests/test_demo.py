@@ -62,7 +62,7 @@ def test_gera_12_meses_e_e_repetivel(settings):
     primeira = contagens(demo.gerar(settings, DIA))
     segunda = contagens(demo.gerar(settings, DIA))
     assert primeira == segunda
-    assert primeira[0] > 120 and primeira[2] == 12
+    assert primeira[0] > 300 and primeira[2] >= 12  # parcelas do notebook vão além
 
 
 def test_telas_com_dados_de_demonstracao(cliente_demo):
@@ -87,7 +87,7 @@ def test_telas_com_dados_de_demonstracao(cliente_demo):
         resposta = cliente.get(caminho)
         assert resposta.status_code == 200, caminho
         assert "Dados fictícios" in resposta.text, caminho
-    assert "BANC4" in cliente.get("/carteira").text
+    assert "SELIC29" in cliente.get("/carteira").text
     assert "Sem lançamentos nesses meses" not in cliente.get("/?mes=2026-10").text
 
 
