@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components/ui.html" import badge, card, estado_vazio, grafico, kpi %}
+{% from "components/ui.html" import badge, card, estado_vazio, grafico, variacao %}
 {% from "components/orcamento.html" import barra_orcamento, estado_orcamento %}
 {% block titulo %}Visão geral · MyEdinhos{% endblock %}
 {% block scripts %}
@@ -13,6 +13,12 @@
   {%- elif item.tipo.value == "entrada" %}<span class="marcador cor-entrada" aria-hidden="true"></span>{{ item.valor_centavos|brl(sinal=True) }}
   {%- else %}<span class="marcador cor-saida" aria-hidden="true"></span>{{ (-item.valor_centavos)|brl }}{% endif %}
 </span>
+{%- endmacro %}
+
+{#- Valor em destaque: "R$" e centavos menores, como no painel de referência. -#}
+{% macro valor_grande(centavos) -%}
+{%- set inteiro, resto = ((centavos|abs)|brl)[3:].rsplit(",", 1) -%}
+<span class="valor-moeda">{{ "−" if centavos < 0 }}R$</span> {{ inteiro }}<span class="valor-centavos">,{{ resto }}</span>
 {%- endmacro %}
 
 {% block conteudo %}
@@ -38,27 +44,237 @@
   </section>
   {% endif %}
 
-  {#- E3-02: KPIs. Entradas, saídas e resultado por competência; saldo por caixa. -#}
-  <div class="grade">
-    <div class="col-3">
-      {%- if saldo.futuro %}
-        {{ kpi("Saldo previsto em " ~ mes.ultimo_dia.strftime("%d/%m"), saldo.valor|brl, cor="patrimonio",
-               detalhe="com pendentes e faturas") }}
-      {%- else %}
-        {{ kpi("Saldo hoje" if saldo.atual else "Saldo em " ~ saldo.referencia.strftime("%d/%m"), saldo.valor|brl,
-               cor="patrimonio", variacao_pct=saldo.variacao,
-               detalhe=(saldo.faturas|brl ~ " em faturas a pagar") if saldo.faturas else "vs. fim de " ~ anterior.rotulo_curto) }}
-      {%- endif %}
+  {#- E3-15: Saldo previsto, gastos por categoria, maior categoria e contas do mês -#}
+  <div class="grade painel-topo">
+    <div class="col-8 pilha">
+      <section class="card" aria-labelledby="saldo-mes-titulo">
+        <header class="card-cabecalho">
+          <div>
+            <h2 class="card-titulo" id="saldo-mes-titulo">{{ "Saldo de " ~ mes.rotulo_curto if mes.ultimo_dia < hoje else "Saldo previsto" }}</h2>
+            <p class="card-subtitulo">Renda do mês menos todos os gastos do mês, pagos ou não</p>
+          </div>
+          {{ icone("wallet", "card-icone") }}
+        </header>
+        {% if resultado.entradas or resultado.saidas %}
+        <div class="saldo-mes-destaque">
+          <p class="valor-grande">{{ valor_grande(resultado.saldo) }}</p>
+          <div class="saldo-mes-resumo">
+            {%- if resultado.taxa_poupanca is none %}
+              {{ badge("Sem renda no mês", estado="atencao") }}
+            {%- elif resultado.saldo < 0 %}
+              {{ badge("Gastos passaram da renda", estado="critico") }}
+            {%- else %}
+              {{ badge(resultado.taxa_poupanca|pct(casas=0) ~ " da renda livre", cor="entrada") }}
+            {%- endif %}
+            <p class="texto-3">Estimativa depois de pagar todas as contas do mês</p>
+          </div>
+        </div>
+
+        <div class="barra-composta" aria-hidden="true">
+          {%- for seg in saldo_mes.segmentos %}<span class="slot-{{ seg.fatia.slot }}" style="width: {{ seg.largura|round(2) }}%" title="{{ seg.fatia.nome }}: {{ seg.fatia.valor|brl }}"></span>{% endfor %}
+          {%- if saldo_mes.marca_renda is not none %}<i class="barra-composta-marca" style="left: {{ saldo_mes.marca_renda|round(2) }}%"></i>{% endif %}
+        </div>
+
+        <dl class="legenda-saldo">
+          <div>
+            <dt><span class="marcador cor-entrada" aria-hidden="true"></span>Renda</dt>
+            <dd>{{ resultado.entradas|brl }}{% if variacao_entradas is not none %} {{ variacao(variacao_entradas) }}{% endif %}</dd>
+          </div>
+          {%- for seg in saldo_mes.segmentos %}
+          <div>
+            <dt><span class="marcador slot-{{ seg.fatia.slot }}" aria-hidden="true"></span>
+              {%- if seg.fatia.categoria_id %}<a class="link-linha" href="/lancamentos?mes={{ mes }}&amp;categoria_id={{ seg.fatia.categoria_id }}&amp;tipo=saida">{{ seg.fatia.nome }}</a>
+              {%- else %}{{ seg.fatia.nome }}{% endif %}</dt>
+            <dd>{{ (-seg.fatia.valor)|brl }}{% if seg.pct_renda is not none %} <span class="texto-3">{{ seg.pct_renda|pct(casas=0) }}</span>{% endif %}</dd>
+          </div>
+          {%- endfor %}
+          <div>
+            <dt><span class="marcador marcador-vazado" aria-hidden="true"></span>{{ "Sobra" if resultado.saldo >= 0 else "Falta" }}</dt>
+            <dd><strong>{{ resultado.saldo|brl }}</strong>{% if resultado.taxa_poupanca is not none %} <span class="texto-3">{{ resultado.taxa_poupanca|pct(casas=0) }}</span>{% endif %}</dd>
+          </div>
+        </dl>
+        {% else %}
+          {{ estado_vazio("Nada lançado em " ~ mes.rotulo|lower, "Lance a renda e os gastos do mês (botão Novo ou tecla N) para ver quanto sobra.", "wallet") }}
+        {% endif %}
+
+        <p class="card-rodape saldo-contas texto-2">
+          {{ icone("landmark", "icone-inline") }}
+          {%- if saldo.futuro %}
+          <span>Nas contas em {{ mes.ultimo_dia.strftime("%d/%m") }}: <strong>{{ saldo.valor|brl }}</strong> previsto, com pendentes e faturas</span>
+          {%- else %}
+          <span>{{ "Nas contas hoje" if saldo.atual else "Nas contas em " ~ saldo.referencia.strftime("%d/%m") }}: <strong>{{ saldo.valor|brl }}</strong>
+            {%- if saldo.variacao is not none %} {{ variacao(saldo.variacao) }} <span class="texto-3">vs. fim de {{ anterior.rotulo_curto }}</span>{% endif %}
+            {%- if saldo.faturas %} · <span class="texto-3">{{ saldo.faturas|brl }} em faturas a pagar</span>{% endif %}</span>
+          {%- endif %}
+        </p>
+      </section>
+
+      <div class="grade-2">
+        {#- Gastos por categoria: rosca em SVG; a legenda é a tabela dos dados -#}
+        <section class="card" aria-labelledby="gastos-titulo">
+          <header class="card-cabecalho">
+            <div>
+              <h2 class="card-titulo" id="gastos-titulo">Gastos por categoria</h2>
+              <p class="card-subtitulo">{{ mes.rotulo }}</p>
+            </div>
+            {{ icone("chart-pie", "card-icone") }}
+          </header>
+          {% if categorias %}
+          <div class="rosca">
+            <svg viewBox="0 0 120 120" class="rosca-grafico" role="img" aria-labelledby="rosca-desc">
+              <desc id="rosca-desc">Gastos de {{ mes.rotulo }} por categoria: {% for seg in rosca %}{{ seg.fatia.nome }} {{ seg.fatia.percentual|pct(casas=0) }}{{ ", " if not loop.last }}{% endfor %}</desc>
+              <circle class="rosca-trilho" cx="60" cy="60" r="48" pathLength="100"></circle>
+              {%- for seg in rosca %}
+              <circle class="rosca-fatia slot-{{ seg.fatia.slot }}" cx="60" cy="60" r="48" pathLength="100"
+                      stroke-dasharray="{{ seg.comprimento|round(3) }} {{ (100 - seg.comprimento)|round(3) }}" stroke-dashoffset="{{ (-seg.inicio)|round(3) }}">
+                <title>{{ seg.fatia.nome }}: {{ seg.fatia.valor|brl }} ({{ seg.fatia.percentual|pct(casas=0) }})</title>
+              </circle>
+              {%- endfor %}
+            </svg>
+            <div class="rosca-centro" aria-hidden="true">
+              <span class="texto-3">Total gasto</span>
+              <strong>{{ resultado.saidas|brl }}</strong>
+            </div>
+          </div>
+          <ul class="legenda-rosca" aria-label="Gastos por categoria em {{ mes.rotulo }}">
+            {%- for fatia in categorias %}
+            <li>
+              <span class="marcador slot-{{ fatia.slot }}" aria-hidden="true"></span>
+              {%- if fatia.categoria_id %}
+              <a class="link-linha legenda-nome" href="/lancamentos?mes={{ mes }}&amp;categoria_id={{ fatia.categoria_id }}&amp;tipo=saida">{{ fatia.nome }}</a>
+              {%- else %}<span class="legenda-nome">{{ fatia.nome }}</span>{% endif %}
+              <span class="texto-3 tabular">{{ fatia.valor|brl }}</span>
+              <span class="tabular legenda-pct">{{ fatia.percentual|pct(casas=0) }}</span>
+            </li>
+            {%- endfor %}
+          </ul>
+          {% else %}
+            {{ estado_vazio("Nenhum gasto em " ~ mes.rotulo|lower, "As despesas do mês aparecem aqui, agrupadas pela categoria principal.", "chart-pie") }}
+          {% endif %}
+        </section>
+
+        {#- A categoria em que mais se gastou no mês (muda conforme os lançamentos) -#}
+        <section class="card" aria-labelledby="maior-titulo">
+          {% if maior %}
+          <header class="card-cabecalho">
+            <div>
+              <h2 class="card-titulo card-titulo-marcado" id="maior-titulo"><span class="marcador slot-{{ maior.categoria.cor_slot }}" aria-hidden="true"></span>{{ maior.categoria.nome }}</h2>
+              <p class="card-subtitulo">Onde você mais gastou em {{ mes.rotulo_curto }}</p>
+            </div>
+            {{ icone(maior.categoria.icone or "tag", "card-icone") }}
+          </header>
+          <p class="valor-medio">{{ valor_grande(maior.valor) }}</p>
+          <p class="maior-resumo">
+            {%- if limite_maior and limite_maior.estado != "ok" %}{{ estado_orcamento(limite_maior) }}{% endif %}
+            {%- if maior_pct_renda is not none %}<span class="badge">{{ maior_pct_renda|pct(casas=0) }} da renda</span>{% endif %}
+            <span class="texto-3">{{ maior.quantidade }} lançamento{{ "s" if maior.quantidade != 1 }}</span>
+          </p>
+          {% if limite_maior %}
+          <div class="maior-limite">
+            {{ barra_orcamento(limite_maior) }}
+            <p class="texto-3 maior-limite-legenda"><span>{{ limite_maior.percentual|pct(casas=0) }} do limite</span><span>limite {{ limite_maior.limite|brl }}</span></p>
+          </div>
+          {% else %}
+          <p class="texto-3 maior-sem-limite">Sem limite no orçamento · <a class="link-linha" href="/orcamento?mes={{ mes }}">definir limite</a></p>
+          {% endif %}
+          <ul class="maior-lista">
+            {%- for item in maior.maiores %}
+            <li>
+              <span class="maior-icone" aria-hidden="true">{{ icone(item.categoria.icone if item.categoria and item.categoria.icone else maior.categoria.icone or "tag") }}</span>
+              <span class="maior-texto">
+                <button type="button" class="link-linha" hx-get="/lancamentos/{{ item.id }}/editar" hx-target="#drawer-conteudo">{{ item.descricao }}</button>
+                <span class="texto-3">{{ item.data.strftime("%d/%m") }}{% if item.categoria and item.categoria.id != maior.categoria.id %} · {{ item.categoria.nome }}{% endif %}</span>
+              </span>
+              <span class="tabular">{{ item.valor_centavos|brl }}</span>
+            </li>
+            {%- endfor %}
+          </ul>
+          {% if maior.quantidade > maior.maiores|length %}
+          <div class="linha card-rodape"><a class="botao botao-ghost botao-pequeno" href="/lancamentos?mes={{ mes }}&amp;categoria_id={{ maior.categoria.id }}&amp;tipo=saida">Ver os {{ maior.quantidade }}{{ icone("chevron-right") }}</a></div>
+          {% endif %}
+          {% else %}
+          <header class="card-cabecalho">
+            <div><h2 class="card-titulo" id="maior-titulo">Maior gasto</h2><p class="card-subtitulo">{{ mes.rotulo }}</p></div>
+          </header>
+          {{ estado_vazio("Sem gastos ainda", "A categoria em que você mais gastar no mês aparece aqui, com os maiores lançamentos.", "tag") }}
+          {% endif %}
+        </section>
+      </div>
     </div>
-    <div class="col-3">{{ kpi("Entradas", resultado.entradas|brl, cor="entrada", variacao_pct=variacao_entradas,
-                              detalhe="vs. " ~ anterior.rotulo_curto) }}</div>
-    <div class="col-3">{{ kpi("Saídas", resultado.saidas|brl, cor="saida", variacao_pct=variacao_saidas, bom_quando="baixa",
-                              detalhe="vs. " ~ anterior.rotulo_curto) }}</div>
-    <div class="col-3">{{ kpi("Resultado do mês", resultado.saldo|brl(sinal=True),
-                              detalhe=("Taxa de poupança " ~ resultado.taxa_poupanca|pct) if resultado.taxa_poupanca is not none else "Sem entradas no mês") }}</div>
+
+    {#- Contas do mês: o que vence no mês, pago ou não, e as faturas -#}
+    <div class="col-4 painel-contas">
+      <section class="card contas-mes" aria-labelledby="contas-titulo">
+        <header class="card-cabecalho">
+          <div>
+            <h2 class="card-titulo" id="contas-titulo">Contas a pagar</h2>
+            <p class="card-subtitulo">
+              {%- set proxima = contas_do_mes.proxima %}
+              {%- if not contas_do_mes.itens %}{{ mes.rotulo }}
+              {%- elif proxima is none %}Tudo pago em {{ mes.rotulo_curto }}
+              {%- elif proxima.atrasado %}Há conta atrasada
+              {%- else %}Próxima {{ "hoje" if proxima.vencimento == hoje else "dia " ~ proxima.vencimento.day }}{% endif %}</p>
+          </div>
+          {{ icone("calendar", "card-icone") }}
+        </header>
+        {% if contas_do_mes.itens %}
+        <p class="valor-medio">{{ valor_grande(contas_do_mes.restante) }}</p>
+        <p class="texto-3">falta pagar · {{ contas_do_mes.pagas }} de {{ contas_do_mes.itens|length }} paga{{ "s" if contas_do_mes.itens|length != 1 }} · total {{ contas_do_mes.total|brl }}</p>
+        <div class="barra" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ contas_do_mes.percentual_pago|round(0)|int }}"
+             aria-label="{{ contas_do_mes.percentual_pago|pct(casas=0) }} das contas do mês pago"><span class="barra-preenchida barra-neutra" style="width: {{ contas_do_mes.percentual_pago|round(1) }}%"></span></div>
+
+        <nav class="dias-vencimento" aria-label="Dias de vencimento">
+          {%- for dia in contas_do_mes.dias %}
+          <a href="#conta-dia-{{ dia.dia.isoformat() }}" class="dia-vencimento{% if dia.pagas == dia.quantidade %} dia-pago{% endif %}{% if dia.atrasado %} dia-atrasado{% endif %}"
+             aria-label="{{ dia.dia.strftime('%d/%m') }}: {{ dia.quantidade }} conta{{ 's' if dia.quantidade != 1 }}, {{ dia.pagas }} paga{{ 's' if dia.pagas != 1 }}{{ ', atrasada' if dia.atrasado }}">
+            <span>{{ dia.dia.strftime("%d") if dia.dia.month == mes.mes else dia.dia.strftime("%d/%m") }}</span>
+            <span class="dia-pontos" aria-hidden="true">{% for _ in range([dia.quantidade, 3]|min) %}<i></i>{% endfor %}</span>
+          </a>
+          {%- endfor %}
+        </nav>
+
+        <ul class="lista-contas" tabindex="0" aria-label="Contas de {{ mes.rotulo }}">
+          {%- set vistos = namespace(dias=[]) %}
+          {%- for item in contas_do_mes.itens %}
+          {%- set dia_iso = item.vencimento.isoformat() %}
+          <li{% if dia_iso not in vistos.dias %} id="conta-dia-{{ dia_iso }}"{% endif %}{% if item.pago %} class="conta-paga"{% endif %}>
+            {%- set vistos.dias = vistos.dias + [dia_iso] %}
+            {%- if item.pago %}
+            <span class="conta-check conta-check-feito" role="img" aria-label="Paga">{{ icone("circle-check") }}</span>
+            {%- elif item.lancamento %}
+            <button type="button" class="conta-check" hx-post="/lancamentos/{{ item.lancamento.id }}/pagar"
+                    aria-label="Marcar {{ item.descricao }} como pago" title="Marcar como pago">{{ icone("circle") }}</button>
+            {%- else %}
+            <button type="button" class="conta-check" hx-get="/cartoes/faturas/{{ item.fatura_id }}/pagar" hx-target="#drawer-conteudo"
+                    aria-label="Pagar {{ item.descricao }}" title="Pagar fatura">{{ icone("circle") }}</button>
+            {%- endif %}
+            <span class="conta-texto">
+              {%- if item.lancamento %}
+              <button type="button" class="link-linha" hx-get="/lancamentos/{{ item.lancamento.id }}/editar" hx-target="#drawer-conteudo">{{ item.descricao }}</button>
+              {%- else %}
+              <a class="link-linha" href="/cartoes?mes={{ mes }}">{{ item.descricao }}</a>
+              {%- endif %}
+              <span class="conta-meta">
+                {%- if item.atrasado %}{{ badge("Atrasada", estado="critico") }}{% endif %}
+                {%- if item.tipo == "parcela" %}<span class="badge">Parcela {{ item.lancamento.parcela_n }}/{{ item.lancamento.parcela_total }}</span>
+                {%- elif item.tipo == "fixa" %}<span class="badge">Fixa</span>
+                {%- elif item.tipo == "fatura" %}<span class="badge">{{ "Fatura aberta" if item.fatura_aberta else "Fatura" }}</span>{% endif %}
+                <span class="texto-3">{{ "Hoje" if item.vencimento == hoje else ("Dia " ~ item.vencimento.day if item.vencimento.month == mes.mes else item.vencimento.strftime("%d/%m")) }} · {{ item.detalhe }}</span>
+              </span>
+            </span>
+            <span class="tabular conta-valor">{{ item.valor|brl }}
+              {%- if not item.pago and item.valor_pago %}<span class="texto-3">falta {{ item.restante|brl }}</span>{% endif %}</span>
+          </li>
+          {%- endfor %}
+        </ul>
+        {% else %}
+          {{ estado_vazio("Nenhuma conta em " ~ mes.rotulo|lower, "Contas fixas, parcelas, pendentes e faturas do cartão que vencem no mês aparecem aqui.", "calendar") }}
+        {% endif %}
+      </section>
+    </div>
   </div>
 
-  <div class="grade">
+  <div class="grade grade-fluxo">
     {#- E3-03: entradas × saídas em 12 meses -#}
     <div class="col-8">
       {% call card("Entradas e saídas", "12 meses até " ~ mes.rotulo_curto) %}
@@ -70,29 +286,26 @@
       {% endcall %}
     </div>
 
-    {#- E3-04: despesas por categoria -#}
+    {#- E3-08: últimos lançamentos -#}
     <div class="col-4">
-      {% call card("Despesas por categoria", mes.rotulo) %}
-        {% if categorias %}
-        <ul class="barras-lista" aria-label="Despesas por categoria em {{ mes.rotulo }}">
-          {% for fatia in categorias %}
+      {% call card("Últimos lançamentos") %}
+        {% if ultimos %}
+        <ul class="lista-categorias">
+          {% for item in ultimos %}
           <li>
-            <div class="barras-linha">
-              <span class="marcador slot-{{ fatia.slot }}" aria-hidden="true"></span>
-              {%- if fatia.categoria_id %}
-              <a class="link-linha barras-nome" href="/lancamentos?mes={{ mes }}&amp;categoria_id={{ fatia.categoria_id }}&amp;tipo=saida">{{ fatia.nome }}</a>
-              {%- else %}
-              <span class="barras-nome">{{ fatia.nome }}</span>
-              {%- endif %}
-              <span class="tabular">{{ fatia.valor|brl }}</span>
-              <span class="barras-pct tabular">{{ fatia.percentual|pct(casas=0) }}</span>
-            </div>
-            <div class="barra" aria-hidden="true"><span class="barra-preenchida slot-{{ fatia.slot }}" style="width: {{ fatia.percentual|round(1) }}%"></span></div>
+            <span class="texto-3 tabular">{{ item.data.strftime("%d/%m") }}</span>
+            <span class="nome">
+              <button type="button" class="link-linha" hx-target="#drawer-conteudo"
+                      hx-get="{{ '/cartoes/pagamentos/' ~ item.id ~ '/editar' if item.pagamento_de_fatura else '/lancamentos/' ~ item.id ~ '/editar' }}">{{ item.descricao }}</button>
+              {%- if item.parcela_total %}<span class="texto-3"> {{ item.parcela_n }}/{{ item.parcela_total }}</span>{% endif %}
+            </span>
+            {{ valor_lancamento(item) }}
           </li>
           {% endfor %}
         </ul>
+        <div class="linha card-rodape"><a class="botao botao-ghost botao-pequeno" href="/lancamentos?mes={{ mes }}">Ver lançamentos{{ icone("chevron-right") }}</a></div>
         {% else %}
-          {{ estado_vazio("Nenhuma saída em " ~ mes.rotulo|lower, "As despesas do mês aparecem aqui, agrupadas pela categoria principal.", "chart-pie") }}
+          {% call estado_vazio("Nenhum lançamento ainda", "Use o botão Novo (ou a tecla N) para lançar uma entrada ou saída.", "arrow-left-right") %}{% endcall %}
         {% endif %}
       {% endcall %}
     </div>
@@ -171,63 +384,6 @@
           {% call estado_vazio("Sem limites definidos", "Defina quanto quer gastar por categoria e acompanhe aqui.", "target") %}
             <a class="botao botao-secundario botao-pequeno" href="/orcamento?mes={{ mes }}">Definir limites</a>
           {% endcall %}
-        {% endif %}
-      {% endcall %}
-    </div>
-  </div>
-
-  <div class="grade">
-    {#- E3-08: a pagar nos próximos 7 dias -#}
-    <div class="col-6">
-      {% call card("A pagar", "Atrasados e o que vence até " ~ ate_7_dias.strftime("%d/%m")) %}
-        {% if a_pagar %}
-        <ul class="lista-categorias lista-a-pagar">
-          {% for item in a_pagar %}
-          <li>
-            {%- if item.atrasado %}{{ badge("Atrasado", estado="critico") }}
-            {%- else %}<span class="badge">{{ icone("clock") }}{{ "Hoje" if item.vencimento == hoje else item.vencimento.strftime("%d/%m") }}</span>{% endif %}
-            <span class="nome">
-              {%- if item.lancamento %}
-              <button type="button" class="link-linha" hx-get="/lancamentos/{{ item.lancamento.id }}/editar" hx-target="#drawer-conteudo">{{ item.descricao }}</button>
-              {%- else %}{{ icone("credit-card", "icone-inline") }} {{ item.descricao }}{% endif %}
-            </span>
-            <span class="tabular">{{ item.valor|brl }}</span>
-            {%- if item.lancamento %}
-            <button type="button" class="botao botao-ghost botao-pequeno" hx-post="/lancamentos/{{ item.lancamento.id }}/pagar"
-                    aria-label="Marcar {{ item.descricao }} como pago">{{ icone("check") }}Pagar</button>
-            {%- else %}
-            <button type="button" class="botao botao-ghost botao-pequeno" hx-get="/cartoes/faturas/{{ item.fatura_id }}/pagar" hx-target="#drawer-conteudo"
-                    aria-label="Pagar {{ item.descricao }}">{{ icone("check") }}Pagar</button>
-            {%- endif %}
-          </li>
-          {% endfor %}
-        </ul>
-        {% else %}
-          {{ estado_vazio("Nada a pagar nos próximos 7 dias", "Contas pendentes e faturas fechadas aparecem aqui antes de vencer.", "circle-check") }}
-        {% endif %}
-      {% endcall %}
-    </div>
-
-    {#- E3-08: últimos lançamentos -#}
-    <div class="col-6">
-      {% call card("Últimos lançamentos") %}
-        {% if ultimos %}
-        <ul class="lista-categorias">
-          {% for item in ultimos %}
-          <li>
-            <span class="texto-3 tabular">{{ item.data.strftime("%d/%m") }}</span>
-            <span class="nome">
-              <button type="button" class="link-linha" hx-target="#drawer-conteudo"
-                      hx-get="{{ '/cartoes/pagamentos/' ~ item.id ~ '/editar' if item.pagamento_de_fatura else '/lancamentos/' ~ item.id ~ '/editar' }}">{{ item.descricao }}</button>
-              {%- if item.parcela_total %}<span class="texto-3"> {{ item.parcela_n }}/{{ item.parcela_total }}</span>{% endif %}
-            </span>
-            {{ valor_lancamento(item) }}
-          </li>
-          {% endfor %}
-        </ul>
-        <div class="linha card-rodape"><a class="botao botao-ghost botao-pequeno" href="/lancamentos?mes={{ mes }}">Ver lançamentos{{ icone("chevron-right") }}</a></div>
-        {% else %}
-          {% call estado_vazio("Nenhum lançamento ainda", "Use o botão Novo (ou a tecla N) para lançar uma entrada ou saída.", "arrow-left-right") %}{% endcall %}
         {% endif %}
       {% endcall %}
     </div>

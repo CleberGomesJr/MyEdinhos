@@ -240,6 +240,9 @@ def salvar(
         pago, vencimento = True, None  # no cartão, o dinheiro sai quando a fatura é paga
     else:
         conta = _conta(sessao, leitor, "conta_id", lancamento.conta_id if editando else None)
+        if editando and pago:
+            # Conta paga guarda quando venceu (ver `marcar_pago`).
+            vencimento = lancamento.vencimento or (None if lancamento.pago else lancamento.data)
     destino = categoria = None
     if tipo == TRANSFERENCIA:
         atual = lancamento.conta_destino_id if editando else None
@@ -394,5 +397,7 @@ def excluir(sessao: Session, lancamento: Lancamento, escopo: str = "este") -> De
 
 
 def marcar_pago(sessao: Session, lancamento: Lancamento) -> None:
+    # Guarda quando venceu: a conta segue em "Contas a pagar" do mês, marcada como paga.
+    lancamento.vencimento = lancamento.vencimento or lancamento.data
     lancamento.pago = True
     sessao.flush()

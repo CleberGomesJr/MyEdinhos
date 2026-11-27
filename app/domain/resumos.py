@@ -17,7 +17,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, aliased, joinedload
 
 from app.db.models import Cartao, Categoria, Conta, Lancamento, TipoLancamento
-from app.domain import cartoes, contas
+from app.domain import cartoes, contas, lancamentos
 from app.domain.competencia import Competencia
 
 MAX_CATEGORIAS = 7  # mais que isso vira "Outros" (vault "04 - Design System")
@@ -284,7 +284,7 @@ def saldos_por_conta(sessao: Session, dia: date) -> list[SaldoConta]:
     )
 
 
-# ───────── E3-08: últimos lançamentos e a pagar ─────────
+# ───────── E3-08: últimos lançamentos ─────────
 
 
 def ultimos(sessao: Session, hoje: date, quantidade: int = 6) -> list[Lancamento]:
@@ -301,52 +301,6 @@ def ultimos(sessao: Session, hoje: date, quantidade: int = 6) -> list[Lancamento
             .limit(quantidade)
         )
     )
-
-
-@dataclass(frozen=True)
-class AVencer:
-    descricao: str
-    vencimento: date
-    valor: int
-    atrasado: bool
-    lancamento: Lancamento | None = None  # None para fatura de cartão
-    fatura_id: int | None = None
-
-
-def a_pagar(sessao: Session, hoje: date, dias: int = 7) -> list[AVencer]:
-    """Pendentes (saídas) que vencem até hoje + `dias`, os atrasados e as faturas a vencer."""
-    limite = hoje + timedelta(days=dias)
-    vencimento = func.coalesce(Lancamento.vencimento, Lancamento.data)
-    pendentes = sessao.scalars(
-        select(Lancamento)
-        .where(~Lancamento.pago, Lancamento.tipo == TipoLancamento.SAIDA, vencimento <= limite)
-        .order_by(vencimento, Lancamento.id)
-    )
-    itens = [
-        AVencer(
-            item.descricao,
-            item.vencimento or item.data,
-            item.valor_centavos,
-            (item.vencimento or item.data) < hoje,
-            lancamento=item,
-        )
-        for item in pendentes
-    ]
-    for cartao in sessao.scalars(select(Cartao).where(Cartao.ativo)):
-        for resumo in cartoes.resumir(sessao, cartoes.faturas_do_cartao(sessao, cartao), hoje):
-            fatura = resumo.fatura
-            fechada = fatura.data_fechamento < hoje
-            if resumo.restante and fechada and fatura.data_vencimento <= limite:
-                itens.append(
-                    AVencer(
-                        f"Fatura {cartao.nome}",
-                        fatura.data_vencimento,
-                        resumo.restante,
-                        fatura.data_vencimento < hoje,
-                        fatura_id=fatura.id,
-                    )
-                )
-    return sorted(itens, key=lambda item: item.vencimento)
 
 
 def faturas_a_pagar(sessao: Session, ate: date, hoje: date) -> int:
@@ -390,3 +344,192 @@ def uso_dos_cartoes(sessao: Session, hoje: date) -> list[UsoCartao]:
         )
         for cartao in cartoes.listar(sessao)
     ]
+
+
+# ───────── E3-15: contas do mês e maior categoria (Visão geral) ─────────
+
+
+@dataclass(frozen=True)
+class ContaDoMes:
+    """Uma conta a pagar do mês: lançamento fora do cartão ou fatura de cartão."""
+
+    descricao: str
+    vencimento: date
+    valor: int
+    valor_pago: int
+    atrasado: bool
+    tipo: str | None  # "fixa", "parcela", "fatura" ou None
+    detalhe: str  # nome da categoria; "Cartão" nas faturas
+    lancamento: Lancamento | None = None
+    fatura_id: int | None = None
+    fatura_aberta: bool = False
+
+    @property
+    def pago(self) -> bool:
+        return self.valor_pago >= self.valor
+
+    @property
+    def restante(self) -> int:
+        return max(self.valor - self.valor_pago, 0)
+
+
+@dataclass(frozen=True)
+class DiaDeVencimento:
+    dia: date
+    quantidade: int
+    pagas: int
+    atrasado: bool
+
+
+@dataclass(frozen=True)
+class ContasDoMes:
+    itens: list[ContaDoMes]
+
+    @property
+    def total(self) -> int:
+        return sum(item.valor for item in self.itens)
+
+    @property
+    def pago(self) -> int:
+        return sum(min(item.valor_pago, item.valor) for item in self.itens)
+
+    @property
+    def restante(self) -> int:
+        return self.total - self.pago
+
+    @property
+    def pagas(self) -> int:
+        return sum(1 for item in self.itens if item.pago)
+
+    @property
+    def percentual_pago(self) -> Decimal:
+        return Decimal(self.pago * 100) / Decimal(self.total) if self.total else Decimal(0)
+
+    @property
+    def proxima(self) -> ContaDoMes | None:
+        """A primeira conta ainda não paga (as atrasadas vêm antes)."""
+        return next((item for item in self.itens if not item.pago), None)
+
+    @property
+    def dias(self) -> list[DiaDeVencimento]:
+        por_dia: dict[date, list[ContaDoMes]] = {}
+        for item in self.itens:
+            por_dia.setdefault(item.vencimento, []).append(item)
+        return [
+            DiaDeVencimento(
+                dia,
+                len(itens),
+                sum(1 for item in itens if item.pago),
+                any(item.atrasado for item in itens),
+            )
+            for dia, itens in sorted(por_dia.items())
+        ]
+
+
+def _tipo_da_conta(item: Lancamento) -> str | None:
+    if item.parcela_total:
+        return "parcela"
+    return "fixa" if item.recorrencia_id else None
+
+
+def contas_do_mes(sessao: Session, mes: Competencia, hoje: date) -> ContasDoMes:
+    """Contas que vencem no mês, pagas ou não, e as faturas dos cartões que vencem nele.
+
+    "Conta" é uma saída fora do cartão com cara de conta: tem vencimento, é fixa (recorrente),
+    é parcela ou ainda está pendente. Gastos do dia a dia já pagos ficam de fora (estão nos
+    gastos por categoria). No mês atual entram também as contas e faturas atrasadas de meses
+    anteriores, para não sumirem da tela.
+    """
+    mes_atual = mes.primeiro_dia <= hoje <= mes.ultimo_dia
+    vencimento = func.coalesce(Lancamento.vencimento, Lancamento.data)
+    no_mes = (vencimento >= mes.primeiro_dia) & (vencimento <= mes.ultimo_dia)
+    atrasadas = (vencimento < mes.primeiro_dia) & ~Lancamento.pago
+    linhas = sessao.scalars(
+        select(Lancamento)
+        .options(joinedload(Lancamento.categoria))
+        .where(
+            Lancamento.tipo == TipoLancamento.SAIDA,
+            Lancamento.cartao_id.is_(None),
+            ~Lancamento.retroativo,
+            Lancamento.vencimento.is_not(None)
+            | Lancamento.recorrencia_id.is_not(None)
+            | Lancamento.parcela_total.is_not(None)
+            | ~Lancamento.pago,
+            (no_mes | atrasadas) if mes_atual else no_mes,
+        )
+        .order_by(vencimento, Lancamento.id)
+    )
+    itens = [
+        ContaDoMes(
+            item.descricao,
+            item.vencimento or item.data,
+            item.valor_centavos,
+            item.valor_centavos if item.pago else 0,
+            lancamentos.atrasado(item, hoje),
+            _tipo_da_conta(item),
+            item.categoria.nome if item.categoria else "Sem categoria",
+            lancamento=item,
+        )
+        for item in linhas
+    ]
+    for cartao in sessao.scalars(select(Cartao).where(Cartao.ativo)):
+        for resumo in cartoes.resumir(sessao, cartoes.faturas_do_cartao(sessao, cartao), hoje):
+            fatura = resumo.fatura
+            do_mes = fatura.referencia == str(mes)
+            atrasada = mes_atual and resumo.restante and fatura.data_vencimento < mes.primeiro_dia
+            if resumo.total <= 0 or not (do_mes or atrasada):
+                continue
+            itens.append(
+                ContaDoMes(
+                    f"Fatura {cartao.nome}",
+                    fatura.data_vencimento,
+                    resumo.total,
+                    min(resumo.pago, resumo.total),
+                    bool(resumo.restante) and fatura.data_vencimento < hoje,
+                    "fatura",
+                    "Cartão",
+                    fatura_id=fatura.id,
+                    fatura_aberta=resumo.situacao == cartoes.Situacao.ABERTA,
+                )
+            )
+    return ContasDoMes(sorted(itens, key=lambda item: (item.vencimento, not item.atrasado)))
+
+
+@dataclass(frozen=True)
+class MaiorCategoria:
+    categoria: Categoria
+    valor: int
+    quantidade: int  # lançamentos da categoria no mês
+    maiores: list[Lancamento]
+
+
+def maior_categoria(
+    sessao: Session, mes: Competencia, quantidade: int = 4
+) -> MaiorCategoria | None:
+    """A categoria principal com mais saídas no mês (subcategorias somam na mãe), com os
+    maiores lançamentos dela."""
+    linhas = saidas_por_principal(sessao, mes)
+    if not linhas:
+        return None
+    categoria_id, valor = linhas[0]
+    categoria = sessao.get(Categoria, categoria_id)
+    filtro = (
+        Lancamento.competencia == str(mes),
+        Lancamento.tipo == TipoLancamento.SAIDA,
+        Lancamento.categoria_id.in_(
+            select(Categoria.id).where(
+                (Categoria.id == categoria_id) | (Categoria.pai_id == categoria_id)
+            )
+        ),
+    )
+    maiores = list(
+        sessao.scalars(
+            select(Lancamento)
+            .options(joinedload(Lancamento.categoria))
+            .where(*filtro)
+            .order_by(Lancamento.valor_centavos.desc(), Lancamento.id)
+            .limit(quantidade)
+        )
+    )
+    total = sessao.scalar(select(func.count()).select_from(Lancamento).where(*filtro)) or 0
+    return MaiorCategoria(categoria, valor, total, maiores)

@@ -1,4 +1,5 @@
-"""Resumos dos dashboards (E3): resultado do mês, fluxo, categorias, saldos, a pagar e cartões."""
+"""Resumos dos dashboards (E3): resultado do mês, fluxo, categorias, saldos, contas do mês,
+maior categoria e cartões."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -150,7 +151,7 @@ def test_despesas_sem_saidas(sessao):
     assert resumos.despesas_por_categoria(sessao, OUTUBRO) == []
 
 
-# ───────── E3-06 / E3-08 / E3-13 ─────────
+# ───────── E3-06 / E3-13 / E3-15 ─────────
 
 
 def test_saldos_por_conta_proporcionais(sessao, conta):
@@ -162,27 +163,69 @@ def test_saldos_por_conta_proporcionais(sessao, conta):
     ]
 
 
-def test_a_pagar_nos_proximos_7_dias(sessao, conta, cartao):
-    def pendente(descricao, dia):
-        lancamentos.salvar(
-            sessao,
-            {"tipo": "saida", "conta_id": str(conta.id), "valor": "10,00", "descricao": descricao,
-             "data": dia, "categoria_id": str(_categoria(sessao, "Moradia"))},
-        )  # fmt: skip
+def _pendente(sessao, conta, descricao, dia, valor="10,00", categoria="Moradia", **extra):
+    dados = {"tipo": "saida", "conta_id": str(conta.id), "valor": valor, "descricao": descricao,
+             "data": dia, "categoria_id": str(_categoria(sessao, categoria)),
+             **{k: str(v) for k, v in extra.items()}}  # fmt: skip
+    return lancamentos.salvar(sessao, dados)
 
-    pendente("Atrasada", "2026-10-20")
-    pendente("Em 3 dias", "2026-11-01")
-    pendente("Em 10 dias", "2026-11-08")
-    _compra_cartao(sessao, cartao, "100,00", "2026-10-25")  # fatura aberta: não entra
-    _compra_cartao(sessao, cartao, "70,00", "2026-10-01")  # fatura fechada que venceu em 26/10
 
-    itens = resumos.a_pagar(sessao, HOJE)
-    assert [(i.descricao, i.atrasado) for i in itens] == [
-        ("Atrasada", True),
-        ("Fatura Cartão Teste", True),
-        ("Em 3 dias", False),
+def test_contas_do_mes_com_pagas_pendentes_parcelas_e_faturas(sessao, conta, cartao):
+    _pendente(sessao, conta, "Atrasada de setembro", "2026-09-20")
+    _pendente(sessao, conta, "Aluguel", "2026-10-10", "1.000,00")
+    (luz,) = _pendente(sessao, conta, "Luz", "2026-10-12", "150,00")
+    lancamentos.marcar_pago(sessao, luz)  # conta paga continua na lista, marcada
+    _lancar(sessao, conta, "saida", "80,00", "2026-10-13", "Mercado")  # gasto do dia: fica de fora
+    _pendente(sessao, conta, "Notebook", "2026-10-15", "600,00", "Educação",
+              repeticao="parcelado", parcelas=2)  # fmt: skip
+    _pendente(sessao, conta, "Em 3 dias", "2026-11-01")  # vence no mês seguinte
+    _compra_cartao(sessao, cartao, "70,00", "2026-10-01")  # fatura de outubro, vencida em 26/10
+    _compra_cartao(sessao, cartao, "100,00", "2026-10-25")  # fatura de novembro
+
+    contas_mes = resumos.contas_do_mes(sessao, OUTUBRO, HOJE)
+    assert [(i.descricao, i.tipo, i.pago, i.atrasado) for i in contas_mes.itens] == [
+        ("Atrasada de setembro", None, False, True),
+        ("Aluguel", None, False, True),
+        ("Luz", None, True, False),
+        ("Notebook", "parcela", False, True),
+        ("Fatura Cartão Teste", "fatura", False, True),
     ]
-    assert itens[1].valor == 7000 and itens[1].fatura_id
+    assert contas_mes.itens[-1].fatura_id and contas_mes.itens[-1].detalhe == "Cartão"
+    assert (contas_mes.total, contas_mes.pago, contas_mes.restante) == (153000, 15000, 138000)
+    assert contas_mes.pagas == 1 and contas_mes.proxima.descricao == "Atrasada de setembro"
+    assert [(d.dia.day, d.quantidade, d.pagas) for d in contas_mes.dias] == [
+        (20, 1, 0), (10, 1, 0), (12, 1, 1), (15, 1, 0), (26, 1, 0),
+    ]  # fmt: skip
+
+    # Fora do mês atual não entram as atrasadas de outros meses.
+    novembro = resumos.contas_do_mes(sessao, OUTUBRO.proxima(), HOJE)
+    assert [(i.descricao, i.fatura_aberta) for i in novembro.itens] == [
+        ("Em 3 dias", False),
+        ("Notebook", False),
+        ("Fatura Cartão Teste", True),
+    ]
+
+
+def test_fatura_paga_em_parte_mostra_o_que_falta(sessao, conta, cartao):
+    _compra_cartao(sessao, cartao, "300,00", "2026-10-01")
+    (resumo,) = [r for r in cartoes.resumir(sessao, cartoes.faturas_do_cartao(sessao, cartao), HOJE)
+                 if r.total]  # fmt: skip
+    pagamento = {"conta_id": str(conta.id), "valor": "100,00", "data": "2026-10-20"}
+    cartoes.pagar(sessao, resumo.fatura, pagamento)
+    (fatura,) = resumos.contas_do_mes(sessao, OUTUBRO, HOJE).itens
+    assert (fatura.valor, fatura.valor_pago, fatura.restante, fatura.pago) == (
+        30000, 10000, 20000, False,
+    )  # fmt: skip
+
+
+def test_maior_categoria_do_mes(sessao, conta):
+    _lancar(sessao, conta, "saida", "50,00", "2026-10-03", "Mercado")
+    for valor, dia in (("900,00", "2026-10-05"), ("120,00", "2026-10-06"), ("30,00", "2026-10-07")):
+        _lancar(sessao, conta, "saida", valor, dia, "Moradia")
+    maior = resumos.maior_categoria(sessao, OUTUBRO, quantidade=2)
+    assert maior.categoria.nome == "Moradia" and maior.valor == 105000
+    assert maior.quantidade == 3 and [i.valor_centavos for i in maior.maiores] == [90000, 12000]
+    assert resumos.maior_categoria(sessao, OUTUBRO.proxima()) is None
 
 
 def test_uso_do_limite_dos_cartoes(sessao, cartao):
@@ -201,16 +244,36 @@ def test_visao_geral_com_dados(cliente, sessao, conta):
     _lancar(sessao, conta, "saida", "500,00", dia.isoformat(), "Mercado")
     sessao.commit()
     texto = cliente.get(f"/?mes={Competencia.de_data(dia)}").text
-    assert "Saldo hoje" in texto and "Taxa de poupança 75,0%" in texto
+    assert "Saldo previsto" in texto and "75% da renda livre" in texto
+    assert "Nas contas hoje" in texto
     assert 'id="grafico-fluxo"' in texto and 'id="grafico-saldo-mensal"' in texto
-    assert "Despesas por categoria" in texto and "R$ 500,00" in texto
-    assert "Últimos lançamentos" in texto
+    assert "Gastos por categoria" in texto and "Total gasto" in texto and "R$ 500,00" in texto
+    assert "Onde você mais gastou" in texto  # a maior categoria do mês (Mercado)
+    assert "Contas a pagar" in texto and "Últimos lançamentos" in texto
 
     futuro = Competencia.de_data(dia + timedelta(days=62))
-    assert "Saldo previsto em" in cliente.get(f"/?mes={futuro}").text
+    assert "previsto, com pendentes e faturas" in cliente.get(f"/?mes={futuro}").text
 
 
 def test_visao_geral_vazia(cliente):
     texto = cliente.get("/").text
     assert "Sem lançamentos nesses meses" in texto
-    assert "Nada a pagar nos próximos 7 dias" in texto
+    assert "Nada lançado em" in texto and "Nenhuma conta em" in texto
+    assert "Sem gastos ainda" in texto
+
+
+def test_conta_paga_pelo_botao_ou_editando_continua_nas_contas_do_mes(sessao, conta):
+    (pelo_botao,) = _pendente(sessao, conta, "Água", "2026-10-08")
+    lancamentos.marcar_pago(sessao, pelo_botao)
+    (editada,) = _pendente(sessao, conta, "Gás", "2026-10-09")
+    lancamentos.salvar(
+        sessao,
+        {"tipo": "saida", "conta_id": str(conta.id), "valor": "10,00", "descricao": "Gás",
+         "data": "2026-10-09", "pago": "1", "categoria_id": str(_categoria(sessao, "Moradia"))},
+        editada,
+    )  # fmt: skip
+    itens = resumos.contas_do_mes(sessao, OUTUBRO, HOJE).itens
+    assert [(i.descricao, i.pago, i.vencimento.day) for i in itens] == [
+        ("Água", True, 8),
+        ("Gás", True, 9),
+    ]

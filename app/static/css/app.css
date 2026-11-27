@@ -1343,29 +1343,435 @@ dialog::backdrop {
   margin-top: 8px;
 }
 
+/* ───────── Visão geral: painel do mês (E3-15) ───────── */
+/* Ícone do card: monocromático, num quadrado neutro (a referência usava ilustrações). */
+.card-icone {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.card-titulo-marcado {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Valor em destaque: "R$" e centavos menores e apagados; só o número inteiro pesa. */
+.valor-grande,
+.valor-medio {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.valor-grande { font-size: 48px; }
+.valor-medio { margin-bottom: 4px; font-size: var(--fs-28); }
+
+.valor-moeda,
+.valor-centavos {
+  color: var(--text-3);
+  font-weight: 500;
+  font-size: 0.5em;
+  letter-spacing: 0;
+}
+
+.valor-moeda { vertical-align: 0.6em; }
+
+.saldo-mes-destaque {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+  margin-bottom: 20px;
+}
+
+.saldo-mes-resumo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-left: 24px;
+  border-left: 1px solid var(--border);
+}
+
+/* Barra da renda: cada categoria ocupa sua parte; o trilho sem cor é o que sobra. */
+.barra-composta {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.barra-composta > span {
+  min-width: 2px;
+  height: 100%;
+  background: var(--cor);
+}
+
+.barra-composta > span:first-child { border-radius: 999px 0 0 999px; }
+.barra-composta > span:last-of-type { border-radius: 0 4px 4px 0; }
+.barra-composta > span:only-of-type { border-radius: 999px 4px 4px 999px; }
+
+.barra-composta-marca {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+}
+
+.legenda-saldo {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px 16px;
+  margin-top: 16px;
+}
+
+.legenda-saldo dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+}
+
+.legenda-saldo dd {
+  margin: 2px 0 0 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.legenda-saldo dd .texto-3,
+.legenda-saldo dd .variacao {
+  font-size: var(--fs-12);
+  font-weight: 500;
+}
+
+.marcador-vazado {
+  border: 1.5px solid var(--text-2);
+  background: transparent;
+}
+
+.saldo-contas {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-13);
+}
+
+.saldo-contas .icone-inline {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+/* Rosca em SVG: cor via --cor (slot da categoria), texto no centro neutro. */
+.rosca {
+  position: relative;
+  width: min(100%, 200px);
+  margin: 0 auto 20px;
+}
+
+.rosca-grafico {
+  display: block;
+  width: 100%;
+  height: auto;
+  transform: rotate(-90deg);
+}
+
+.rosca-trilho,
+.rosca-fatia {
+  fill: none;
+  stroke-width: 14;
+}
+
+.rosca-trilho { stroke: var(--surface-3); }
+.rosca-fatia { stroke: var(--cor); }
+
+.rosca-centro {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: var(--fs-12);
+  text-align: center;
+}
+
+.rosca-centro strong {
+  font-size: var(--fs-16);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.legenda-rosca,
+.maior-lista,
+.lista-contas {
+  padding: 0;
+  list-style: none;
+}
+
+.legenda-rosca {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.legenda-rosca li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-13);
+}
+
+.legenda-nome {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legenda-pct {
+  width: 36px;
+  font-weight: 600;
+  text-align: right;
+}
+
+/* Maior categoria */
+.maior-resumo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-13);
+}
+
+.maior-limite { margin-top: 14px; }
+.maior-limite .barra { height: 8px; }
+
+.maior-limite-legenda {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: var(--fs-12);
+}
+
+.maior-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.maior-lista li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-13);
+}
+
+.maior-icone {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.maior-icone .icone { width: 16px; height: 16px; }
+
+.maior-texto,
+.conta-texto {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.maior-texto .link-linha,
+.conta-texto .link-linha {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.maior-texto .texto-3 { font-size: var(--fs-12); }
+.maior-sem-limite { margin-top: 10px; font-size: var(--fs-12); }
+
+/* Contas a pagar: card alto ao lado do painel; a lista rola dentro dele. */
+.contas-mes {
+  display: flex;
+  flex-direction: column;
+}
+
+.barra-neutra { --cor: var(--text-3); }
+
+.dias-vencimento {
+  position: relative;
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin: 16px 0 4px;
+  padding-bottom: 6px;
+  overflow-x: auto;
+}
+
+.dia-vencimento {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  padding: 8px 6px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.dia-vencimento:hover { background: var(--surface-2); }
+.dia-pago { border-color: var(--border); color: var(--text-3); }
+.dia-atrasado { border-color: var(--text); }
+
+.dia-pontos {
+  display: flex;
+  gap: 3px;
+  height: 4px;
+}
+
+.dia-pontos i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+.lista-contas {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin: 8px -8px 0 0;
+  padding-right: 8px;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.lista-contas li {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-13);
+  scroll-margin-top: 4px;
+}
+
+.lista-contas li:last-child { border-bottom: 0; }
+.lista-contas li:target .conta-texto > .link-linha { text-decoration: underline; text-underline-offset: 3px; }
+
+.conta-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.conta-check .icone { width: 22px; height: 22px; }
+button.conta-check:hover { color: var(--text); background: var(--surface-2); }
+.conta-check-feito { color: var(--text-2); cursor: default; }
+
+.conta-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 3px;
+  font-size: var(--fs-12);
+}
+
+.conta-meta .badge { height: 20px; padding: 0 6px; font-size: 11px; }
+
+.conta-valor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.conta-valor .texto-3 { font-size: var(--fs-12); font-weight: 400; }
+.conta-paga .conta-texto > .link-linha,
+.conta-paga .conta-valor { color: var(--text-3); }
+.conta-paga .conta-texto > .link-linha { text-decoration: line-through; }
+
+@media (min-width: 1361px) {
+  /* A coluna das contas acompanha a altura do painel ao lado, sem esticá-lo. */
+  .painel-contas { position: relative; }
+  .painel-contas > .contas-mes { position: absolute; inset: 0; }
+}
+
+@media (max-width: 1360px) {
+  /* Telas médias: o painel ocupa a largura toda e as contas vêm logo abaixo. */
+  .painel-topo > .col-8,
+  .painel-topo > .col-4 { grid-column: span 12; }
+  .grade-fluxo > .col-8,
+  .grade-fluxo > .col-4 { grid-column: span 6; }
+  .lista-contas { max-height: 480px; }
+}
+
+@media (max-width: 1024px) {
+  .grade-fluxo > .col-8,
+  .grade-fluxo > .col-4 { grid-column: span 12; }
+}
+
+@media (max-width: 768px) {
+  .valor-grande { font-size: 40px; }
+  .saldo-mes-resumo { padding-left: 0; border-left: 0; }
+}
+
 .cartao-uso-detalhe {
   margin-top: 4px;
 }
 
 .cartao-uso .barra {
   margin: 10px 0 8px;
-}
-
-@media (max-width: 768px) {
-  /* "A pagar": a descrição ganha a linha de cima; prazo, valor e ação ficam embaixo. */
-  .lista-a-pagar li {
-    flex-wrap: wrap;
-    padding: 8px;
-  }
-
-  .lista-a-pagar .nome {
-    order: -1;
-    flex-basis: 100%;
-  }
-
-  .lista-a-pagar .tabular {
-    margin-left: auto;
-  }
 }
 
 /* ───────── Orçamento (E3-07) ───────── */

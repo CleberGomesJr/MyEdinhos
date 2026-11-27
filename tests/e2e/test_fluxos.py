@@ -92,16 +92,41 @@ def test_lancar_despesa_aparece_no_dashboard_e_desfazer(aba, url_vazio):
 
     aba.goto(url_vazio + "/")
     _carregada(aba)
-    expect(_kpi(aba, "Saídas")).to_contain_text("R$ 123,45")
-    expect(aba.get_by_text("Feira de domingo")).to_be_visible()
+    total_gasto = aba.locator(".rosca-centro")
+    expect(total_gasto).to_contain_text("R$ 123,45")
+    expect(aba.locator("#maior-titulo")).to_contain_text("Mercado")  # a maior categoria do mês
+    expect(aba.get_by_text("Feira de domingo").first).to_be_visible()
 
     # Editar → excluir → Desfazer, voltando ao dashboard atualizado sem recarregar.
-    aba.get_by_role("button", name="Feira de domingo").click()
+    aba.get_by_role("button", name="Feira de domingo").first.click()
     aba.locator("#drawer").get_by_role("button", name="Excluir").first.click()
     aba.locator("#confirmacao-ok").click()
-    expect(_kpi(aba, "Saídas")).to_contain_text("R$ 0,00")
+    expect(aba.get_by_role("heading", name=re.compile("^Nenhum gasto em"))).to_be_visible()
     aba.locator(".toast").get_by_role("button", name="Desfazer").click()
-    expect(_kpi(aba, "Saídas")).to_contain_text("R$ 123,45")
+    expect(total_gasto).to_contain_text("R$ 123,45")
+    assert aba.erros == []
+
+
+def test_pagar_conta_pela_visao_geral(aba, url_vazio):
+    aba.goto(url_vazio + "/")
+    _carregada(aba)
+    expect(aba.get_by_role("heading", name=re.compile("^Nenhuma conta em"))).to_be_visible()
+    aba.keyboard.press("n")
+    expect(aba.locator("#drawer [name=valor]")).to_be_focused()
+    aba.keyboard.type("89,90")
+    aba.keyboard.press("Tab")
+    aba.keyboard.type("Conta de luz")
+    aba.locator("#drawer select[name=categoria_id]:visible").select_option(label="Moradia")
+    aba.locator("#drawer [name=pago]").uncheck()
+    _salvar(aba)
+
+    contas = aba.locator(".contas-mes")
+    expect(contas).to_contain_text("0 de 1 paga")
+    expect(contas.locator(".valor-medio")).to_contain_text("89")
+    contas.get_by_role("button", name="Marcar Conta de luz como pago").click()
+    expect(contas).to_contain_text("1 de 1 paga")
+    expect(contas.locator("li.conta-paga")).to_contain_text("Conta de luz")
+    expect(contas.get_by_text("Tudo pago em")).to_be_visible()
     assert aba.erros == []
 
 
