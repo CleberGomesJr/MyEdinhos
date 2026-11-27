@@ -1,7 +1,9 @@
-"""Exportar e importar tudo (E7-04): `.zip` com o banco e CSVs para abrir em planilha.
+"""Exportar, importar e reiniciar tudo (E7-04, E7-09).
 
-Importar troca o banco inteiro, então antes de tudo o arquivo é validado e o banco atual
-ganha uma cópia `antes-de-importar_*.db`, que a limpeza de backups não apaga.
+Exportar gera um `.zip` com o banco e CSVs para abrir em planilha. Importar troca o banco
+inteiro, então antes de tudo o arquivo é validado e o banco atual ganha uma cópia
+`antes-de-importar_*.db`, que a limpeza de backups não apaga. Reiniciar troca o banco por
+um de instalação nova (só as categorias padrão), guardando antes `antes-de-reiniciar_*.db`.
 """
 
 import csv
@@ -140,6 +142,36 @@ def _copiar_banco(origem: Path, destino: Path) -> None:
         de.backup(para)
 
 
+def _trocar_banco(
+    novo: Path, settings: Settings, engine: Engine, prefixo: str, agora: datetime | None
+) -> Path:
+    """Guarda o banco atual em Backups e o substitui por `novo`, já migrado até a versão
+    atual. Se a migração falhar, volta ao que era. Devolve o caminho da cópia de segurança."""
+    fazer_backup(settings.db_path, settings.backups_dir)
+    carimbo = f"{agora or datetime.now():%Y-%m-%d_%H%M%S}"
+    seguranca = settings.backups_dir / f"{prefixo}_{carimbo}.db"
+    _copiar_banco(settings.db_path, seguranca)
+
+    engine.dispose()  # ninguém segurando o arquivo durante a troca
+    _copiar_banco(novo, settings.db_path)
+    try:
+        aplicar_migracoes(settings.database_url)
+    except Exception:
+        _copiar_banco(seguranca, settings.db_path)
+        raise
+    return seguranca
+
+
+def reiniciar(settings: Settings, engine: Engine, agora: datetime | None = None) -> Path:
+    """Padrão de fábrica: apaga tudo o que foi cadastrado (contas, lançamentos, cartões,
+    carteira, metas, preferências, cotações...) e deixa o banco como numa instalação nova,
+    com as categorias padrão. Devolve o caminho da cópia do banco anterior."""
+    with tempfile.TemporaryDirectory() as pasta:
+        novo = Path(pasta) / NOME_DB
+        aplicar_migracoes(f"sqlite:///{novo.as_posix()}")
+        return _trocar_banco(novo, settings, engine, "antes-de-reiniciar", agora)
+
+
 def importar(
     conteudo: bytes, settings: Settings, engine: Engine, agora: datetime | None = None
 ) -> Path:
@@ -151,17 +183,4 @@ def importar(
         novo = Path(pasta) / NOME_DB
         novo.write_bytes(_bytes_do_banco(conteudo))
         validar_banco(novo, settings)
-
-        fazer_backup(settings.db_path, settings.backups_dir)
-        carimbo = f"{agora or datetime.now():%Y-%m-%d_%H%M%S}"
-        seguranca = settings.backups_dir / f"antes-de-importar_{carimbo}.db"
-        _copiar_banco(settings.db_path, seguranca)
-
-        engine.dispose()  # ninguém segurando o arquivo durante a troca
-        _copiar_banco(novo, settings.db_path)
-        try:
-            aplicar_migracoes(settings.database_url)
-        except Exception:
-            _copiar_banco(seguranca, settings.db_path)
-            raise
-    return seguranca
+        return _trocar_banco(novo, settings, engine, "antes-de-importar", agora)

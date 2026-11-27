@@ -165,3 +165,43 @@ def test_tela_configuracoes(cliente, sessao, settings):
     assert "Dados importados" in cliente.get("/config?importado=1").text
     assert "guardado" in cliente.get("/config").text
     assert cliente.get("/contas").status_code == 200  # o app segue funcionando depois da troca
+
+
+# ───────── Reiniciar (padrão de fábrica) ─────────
+
+
+def _contar(settings, tabela: str) -> int:
+    with closing(sqlite3.connect(settings.db_path)) as conexao:
+        return conexao.execute(f"SELECT count(*) FROM {tabela}").fetchone()[0]
+
+
+def test_reiniciar_volta_ao_banco_de_instalacao_nova(app, sessao, settings, tmp_path):
+    _renomear_conta(sessao, "Minha conta")
+    categorias_de_fabrica = _contar(settings, "categorias")
+    with closing(sqlite3.connect(settings.db_path)) as conexao:
+        conexao.execute("UPDATE categorias SET nome = 'Renomeada' WHERE id = 1")
+        conexao.commit()
+    sessao.close()
+
+    seguranca = portabilidade.reiniciar(settings, app.state.engine)
+
+    assert _contar(settings, "contas") == 0 and _contar(settings, "lancamentos") == 0
+    assert _contar(settings, "categorias") == categorias_de_fabrica
+    with closing(sqlite3.connect(settings.db_path)) as conexao:
+        nomes = {n for (n,) in conexao.execute("SELECT nome FROM categorias")}
+    assert "Renomeada" not in nomes and "Moradia" in nomes
+    # O banco anterior fica guardado, com os dados, e pode voltar por Importar.
+    assert seguranca.name.startswith("antes-de-reiniciar_")
+    with closing(sqlite3.connect(seguranca)) as conexao:
+        assert conexao.execute("SELECT nome FROM contas").fetchone()[0] == "Minha conta"
+
+
+def test_tela_reiniciar(cliente, settings):
+    assert "Reiniciar do zero" in cliente.get("/config").text
+    resposta = cliente.post("/config/reiniciar", headers=HTMX)
+    assert resposta.status_code == 204 and resposta.headers["hx-redirect"] == "/config?reiniciado=1"
+    assert "App reiniciado" in cliente.get("/config?reiniciado=1").text
+    assert _contar(settings, "contas") == 0
+    assert list(settings.backups_dir.glob("antes-de-reiniciar_*.db"))
+    assert cliente.get("/contas").status_code == 200  # o app segue funcionando depois da troca
+    assert cliente.get("/").status_code == 200

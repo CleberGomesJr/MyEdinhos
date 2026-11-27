@@ -173,6 +173,23 @@ def test_importar_e_exportar_no_navegador(aba, url_vazio, tmp_path):
     assert aba.erros == []
 
 
+def test_reiniciar_do_zero_no_navegador(aba, url_vazio, tmp_path):
+    aba.goto(url_vazio + "/contas")
+    expect(aba.locator("main")).to_contain_text("Conta Teste")
+    aba.goto(url_vazio + "/config")
+    _carregada(aba)
+    aba.get_by_role("button", name="Reiniciar do zero").click()
+    expect(aba.locator("#confirmacao-ok")).to_have_text("Apagar tudo")
+    aba.screenshot(path=tmp_path / "confirmar.png")
+    aba.locator("#confirmacao-ok").click()
+    expect(aba.get_by_text("App reiniciado")).to_be_visible()
+    expect(aba.locator("#lista")).to_contain_text("antes-de-reiniciar")
+    aba.screenshot(path=tmp_path / "reiniciado.png", full_page=True)
+    aba.goto(url_vazio + "/contas")
+    expect(aba.locator("main")).not_to_contain_text("Conta Teste")
+    assert aba.erros == []
+
+
 def test_cadastro_inicial_salva_em_formulario_comum(aba, url_vazio):
     """Formulário sem HTMX: o navegador manda `Origin` conforme a Referrer-Policy. Com
     `no-referrer` vira `Origin: null`, e a proteção contra outros sites recusa o envio."""

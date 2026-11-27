@@ -1,4 +1,4 @@
-"""Configurações: dados do app, backups, exportar e importar tudo (E7-04)."""
+"""Configurações: dados do app, backups, exportar, importar e reiniciar tudo (E7-04, E7-09)."""
 
 from datetime import date, datetime
 from typing import Annotated
@@ -48,6 +48,7 @@ def pagina(request: Request, sessao: Sessao):
             "backups": _backups(settings.backups_dir),
             "tem_token": bool(settings.brapi_token),
             "importado": request.query_params.get("importado"),
+            "reiniciado": request.query_params.get("reiniciado"),
         },
     )
 
@@ -90,3 +91,9 @@ async def importar(request: Request):
     except portabilidade.ErroImportacao as erro:
         return _erro_importacao(request, str(erro))
     return Response(status_code=204, headers={"HX-Redirect": "/config?importado=1"})
+
+
+@router.post("/reiniciar")
+def reiniciar(request: Request):
+    portabilidade.reiniciar(request.app.state.settings, request.app.state.engine)
+    return Response(status_code=204, headers={"HX-Redirect": "/config?reiniciado=1"})

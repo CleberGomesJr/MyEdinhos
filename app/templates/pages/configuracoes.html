@@ -14,6 +14,9 @@
   {% if importado %}
   <p class="aviso">{{ icone("circle-check") }}<span>Dados importados. O banco anterior foi guardado em Backups, como “antes-de-importar”.</span></p>
   {% endif %}
+  {% if reiniciado %}
+  <p class="aviso">{{ icone("circle-check") }}<span>App reiniciado: os dados agora estão como numa instalação nova. O banco anterior foi guardado em Backups, como “antes-de-reiniciar”. <a class="link-linha" href="/assistente">Começar pelo Cadastro inicial</a></span></p>
+  {% endif %}
 
   <div class="grade">
     <div class="col-6">
@@ -73,6 +76,15 @@
       <div><dt>Internet</dt><dd>só para cotações, índices e Tesouro Direto; nada sobre você é enviado</dd></div>
     </dl>
     <div class="linha card-rodape"><a class="botao botao-ghost botao-pequeno" href="/assistente">{{ icone("sparkles") }}Cadastro inicial</a></div>
+  {% endcall %}
+
+  {% call card("Reiniciar do zero", "Padrão de fábrica: apaga TODOS os dados do app") %}
+    <p class="texto-2">Apaga contas, lançamentos, cartões e faturas, carteira, proventos, orçamentos, objetivos, regras e cotações. Voltam só as categorias padrão, como numa instalação nova. O banco atual fica guardado em Backups, como “antes-de-reiniciar”, e pode ser trazido de volta em Importar.</p>
+    <div class="linha card-rodape">
+      <button type="button" class="botao botao-secundario" hx-post="/config/reiniciar"
+              hx-confirm="Apagar todos os dados e começar do zero? O banco atual fica guardado em Backups."
+              data-confirmar-titulo="Reiniciar do zero" data-confirmar-acao="Apagar tudo">{{ icone("trash-2") }}Reiniciar do zero</button>
+    </div>
   {% endcall %}
 </div>
 {% endblock %}
