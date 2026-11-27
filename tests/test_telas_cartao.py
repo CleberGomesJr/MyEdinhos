@@ -64,7 +64,9 @@ def test_compra_aparece_na_fatura_do_mes_e_pagamento(cliente, sessao):
     referencia = Competencia.de_texto(compra.fatura.referencia)
 
     tela = cliente.get(f"/cartoes?mes={referencia}").text
-    assert "Supermercado" in tela and "R$ 120,00" in tela and "Pagar fatura" in tela
+    assert "Supermercado" in tela and "R$ 120,00" in tela
+    assert "Pagar fatura · R$ 120,00" in tela  # o botão já diz quanto falta
+    assert "Todos os cartões" not in tela  # com um só cartão, o resumo geral seria repetição
     lista = cliente.get(f"/lancamentos?mes={Competencia.de_data(compra.data)}").text
     assert "Cartão Teste" in lista and "−R$ 120,00" in lista
 
@@ -77,7 +79,11 @@ def test_compra_aparece_na_fatura_do_mes_e_pagamento(cliente, sessao):
         headers=HTMX,
     )
     assert pago.status_code == 204
-    assert _eventos(pago)["toast"]["mensagem"] == "Pagamento de R$ 120,00 registrado."
+    assert _eventos(pago)["toast"]["mensagem"] == (
+        "Pagamento de R$ 120,00 registrado. Fatura quitada."
+    )
+    quitada = cliente.get(f"/cartoes?mes={referencia}").text
+    assert "Nada a pagar" in quitada and "Pagar fatura ·" not in quitada
 
     pagamento = sessao.scalar(select(Lancamento).where(Lancamento.tipo == "transferencia"))
     lista = cliente.get(f"/lancamentos?mes={Competencia.de_data(hoje())}").text
@@ -86,6 +92,67 @@ def test_compra_aparece_na_fatura_do_mes_e_pagamento(cliente, sessao):
 
     estorno = cliente.delete(f"/lancamentos/{pagamento.id}", headers=HTMX)
     assert estorno.status_code == 204 and "desfazer" in _eventos(estorno)["toast"]
+
+
+def test_pagamento_diz_se_quitou_ou_quanto_ainda_falta(cliente, sessao):
+    cartao = _cadastrar(cliente, sessao)
+    _comprar(cliente, sessao, cartao)  # R$ 120,00
+    fatura_id = sessao.scalar(select(Lancamento)).fatura_id
+    conta = sessao.scalar(select(Conta))
+
+    def pagar(valor):
+        resposta = cliente.post(
+            f"/cartoes/faturas/{fatura_id}/pagamentos",
+            data={"valor": valor, "data": hoje().isoformat(), "conta_id": conta.id},
+            headers=HTMX,
+        )
+        return _eventos(resposta)["toast"]["mensagem"]
+
+    assert pagar("50,00") == "Pagamento de R$ 50,00 registrado. Ainda faltam R$ 70,00."
+    formulario = cliente.get(f"/cartoes/faturas/{fatura_id}/pagar", headers=HTMX).text
+    assert "já pago R$ 50,00" in formulario and 'value="70,00"' in formulario
+    assert pagar("70,00") == "Pagamento de R$ 70,00 registrado. Fatura quitada."
+
+
+def test_com_varios_cartoes_a_tela_resume_o_gasto_de_cada_um(cliente, sessao):
+    conta = sessao.scalar(select(Conta))
+    for nome in ("Cartão Azul", "Cartão Roxo"):
+        cliente.post(
+            "/cartoes",
+            data={"nome": nome, "limite": "5.000,00", "dia_fechamento": "19",
+                  "dia_vencimento": "26", "compra_no_fechamento": "fatura_atual",
+                  "conta_pagamento_id": conta.id},
+            headers=HTMX,
+        )  # fmt: skip
+    azul, roxo = sessao.scalars(select(Cartao).order_by(Cartao.nome)).all()
+    _comprar(cliente, sessao, azul, valor="100,00", descricao="Mercado do mês")
+    _comprar(cliente, sessao, roxo, valor="250,00", descricao="Farmácia")
+    mes = sessao.scalar(select(Fatura.referencia).where(Fatura.cartao_id == azul.id))
+
+    texto = cliente.get(f"/cartoes?mes={mes}").text
+    assert "Todos os cartões" in texto
+    assert "R$ 350,00" in texto  # total das duas faturas
+    assert f'href="#cartao-{azul.id}"' in texto and f'href="#cartao-{roxo.id}"' in texto
+    assert "Pagar fatura · R$ 100,00" in texto and "Pagar fatura · R$ 250,00" in texto
+    assert "Mercado do mês" in texto and "Farmácia" in texto
+
+
+def test_fatura_vencida_de_outro_mes_aparece_como_aviso(cliente, sessao):
+    cartao = _cadastrar(cliente, sessao)
+    _comprar(cliente, sessao, cartao, data=somar_meses(hoje(), -3).isoformat())
+    antiga = sessao.scalar(select(Lancamento)).fatura.referencia
+
+    texto = cliente.get(f"/cartoes?mes={Competencia.atual()}").text
+    assert "ainda tem R$ 120,00 a pagar" in texto and f'/cartoes?mes={antiga}"' in texto
+    # No mês da própria fatura, o aviso não a repete.
+    assert "ainda tem R$ 120,00 a pagar" not in cliente.get(f"/cartoes?mes={antiga}").text
+
+
+def test_menu_chama_a_tela_de_faturas_e_a_busca_acha_por_cartao(cliente):
+    texto = cliente.get("/").text
+    assert 'href="/cartoes"' in texto and '<span class="nav-rotulo">Faturas</span>' in texto
+    assert 'data-busca="Faturas cartões cartão fatura"' in texto
+    assert '<h1 class="pagina-titulo">Faturas</h1>' in cliente.get("/cartoes").text
 
 
 def test_compra_retroativa_pelo_drawer(cliente, sessao):

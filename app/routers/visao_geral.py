@@ -10,7 +10,7 @@ from app.db.session import obter_sessao
 from app.domain import assistente, contas, orcamentos, resumos
 from app.domain.datas import hoje
 from app.domain.recorrencias import gerar_pendentes, limite_geracao
-from app.web import mes_da_requisicao, templates, visao_caixa
+from app.web import mes_da_requisicao, templates
 
 router = APIRouter()
 Sessao = Annotated[Session, Depends(obter_sessao)]
@@ -27,7 +27,9 @@ def visao_geral(request: Request, sessao: Sessao):
     gerar_pendentes(sessao, limite_geracao(mes, dia))
     sessao.commit()
 
-    caixa = visao_caixa(request)
+    # Sempre por competência: compras no cartão contam no mês em que foram feitas. A visão por
+    # caixa continua existindo nos Relatórios, para quem quiser comparar.
+    caixa = False
     anterior = mes.anterior()
     atual = resumos.resultado(sessao, mes, caixa)
     passado = resumos.resultado(sessao, anterior, caixa)

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components/ui.html" import alternar_visao, badge, card, estado_vazio, grafico, kpi %}
+{% from "components/ui.html" import badge, card, estado_vazio, grafico, kpi %}
 {% from "components/orcamento.html" import barra_orcamento, estado_orcamento %}
 {% block titulo %}Visão geral · MyEdinhos{% endblock %}
 {% block scripts %}
@@ -19,9 +19,8 @@
 <header class="pagina-cabecalho">
   <div>
     <h1 class="pagina-titulo">Visão geral</h1>
-    <p class="pagina-descricao">{{ mes.rotulo }} · {{ "por caixa: o que entrou e saiu das contas" if caixa else "por competência: compras no cartão no mês em que foram feitas" }}</p>
+    <p class="pagina-descricao">{{ mes.rotulo }} · as compras no cartão contam no mês em que foram feitas</p>
   </div>
-  {{ alternar_visao(caixa) }}
 </header>
 
 <div id="lista" hx-disinherit="*" hx-get="{{ request.url }}" hx-trigger="atualizar from:body" hx-select="#lista" hx-swap="outerHTML" class="pilha">
@@ -62,7 +61,7 @@
   <div class="grade">
     {#- E3-03: entradas × saídas em 12 meses -#}
     <div class="col-8">
-      {% call card("Entradas e saídas", "12 meses até " ~ mes.rotulo_curto ~ (" · caixa" if caixa else " · competência")) %}
+      {% call card("Entradas e saídas", "12 meses até " ~ mes.rotulo_curto) %}
         {% if tem_fluxo %}
           {{ grafico("grafico-fluxo", "barras", fluxo, "Entradas e saídas nos 12 meses até " ~ mes.rotulo) }}
         {% else %}
@@ -73,7 +72,7 @@
 
     {#- E3-04: despesas por categoria -#}
     <div class="col-4">
-      {% call card("Despesas por categoria", mes.rotulo ~ (" · caixa" if caixa else "")) %}
+      {% call card("Despesas por categoria", mes.rotulo) %}
         {% if categorias %}
         <ul class="barras-lista" aria-label="Despesas por categoria em {{ mes.rotulo }}">
           {% for fatia in categorias %}
@@ -236,7 +235,7 @@
 
   {#- E3-13: cartões -#}
   {% if cartoes %}
-  {% call card("Cartões", "Fatura aberta e uso do limite") %}
+  {% call card("Faturas dos cartões", "Fatura aberta e uso do limite") %}
   <div class="grade">
     {% for uso in cartoes %}
     <div class="col-6 cartao-uso">
@@ -256,6 +255,7 @@
     </div>
     {% endfor %}
   </div>
+  <div class="linha card-rodape"><a class="botao botao-ghost botao-pequeno" href="/cartoes?mes={{ mes }}">Ver faturas{{ icone("chevron-right") }}</a></div>
   {% endcall %}
   {% endif %}
 </div>

@@ -8,15 +8,15 @@
 
   <div class="drawer-corpo pilha">
     <p class="aviso">{{ icone("credit-card") }}
-      <span>{{ fatura.cartao.nome }} · fatura de {{ referencia.rotulo|lower }} (vence {{ fatura.data_vencimento|data_br }}):
-        total {{ resumo.total|brl }}, falta {{ resumo.restante|brl }}.</span></p>
-    {{ campo_moeda("Valor pago", "valor", texto=valores.valor, erro=erros.valor, autofocus=True,
-                   ajuda="Pode ser parcial. O que faltar continua na fatura.") }}
+      <span><strong>{{ fatura.cartao.nome }}</strong> · fatura de {{ referencia.rotulo|lower }}, vence em {{ fatura.data_vencimento|data_br }}.<br>
+        Total {{ resumo.total|brl }}{% if resumo.pago and not pagamento %} · já pago {{ resumo.pago|brl }}{% endif %} · falta {{ resumo.restante|brl }}.</span></p>
+    {{ campo_moeda("Quanto você pagou", "valor", texto=valores.valor, erro=erros.valor, autofocus=True,
+                   ajuda="Já veio com o que falta pagar. Se pagou menos, troque o valor: o resto continua em aberto.") }}
     <div class="grade-2">
       {{ campo_select("Da conta", "conta_id", contas, valores.conta_id, erro=erros.conta_id) }}
       {{ campo("Data do pagamento", "data", tipo="date", valor=valores.data, erro=erros.data) }}
     </div>
-    <p class="campo-ajuda">O pagamento sai do saldo da conta como transferência para o cartão: não conta como gasto de novo, porque as compras já contaram no mês em que foram feitas.</p>
+    <p class="campo-ajuda">O valor sai do saldo da conta escolhida. Não conta como gasto de novo: as compras já contaram no mês em que foram feitas.</p>
   </div>
 
   <footer class="drawer-rodape">

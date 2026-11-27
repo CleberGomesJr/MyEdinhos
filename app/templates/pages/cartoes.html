@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "components/ui.html" import badge, estado_vazio %}
-{% block titulo %}Cartões · MyEdinhos{% endblock %}
+{% block titulo %}Faturas · MyEdinhos{% endblock %}
 
 {% macro situacao(resumo) -%}
 {%- set s = resumo.situacao.value -%}
@@ -10,13 +10,29 @@
 {%- else %}<span class="badge">{{ icone("clock") }}Aberta</span>{% endif %}
 {%- endmacro %}
 
+{#- "hoje", "amanhã", "em 3 dias", "há 2 dias". -#}
+{% macro quando(dia, hoje) -%}
+{%- set n = (dia - hoje).days -%}
+{%- if n == 0 %}hoje{% elif n == 1 %}amanhã{% elif n > 0 %}em {{ n }} dias{% elif n == -1 %}ontem{% else %}há {{ -n }} dias{% endif %}
+{%- endmacro %}
+
+{#- Uma frase sobre onde a fatura está. -#}
+{% macro frase(resumo, hoje) -%}
+{%- set f = resumo.fatura -%}
+{%- set s = resumo.situacao.value -%}
+{%- if s == "paga" %}Quitada · venceu em {{ f.data_vencimento|data_br }}
+{%- elif s == "vencida" %}Venceu em {{ f.data_vencimento|data_br }} ({{ quando(f.data_vencimento, hoje) }})
+{%- elif s == "fechada" %}Fechada · vence em {{ f.data_vencimento|data_br }} ({{ quando(f.data_vencimento, hoje) }})
+{%- else %}Ainda recebendo compras · fecha em {{ f.data_fechamento|data_br }} ({{ quando(f.data_fechamento, hoje) }}) e vence em {{ f.data_vencimento|data_br }}{% endif %}
+{%- endmacro %}
+
 {% block conteudo %}
 <header class="pagina-cabecalho">
   <div>
-    <h1 class="pagina-titulo">Cartões</h1>
-    <p class="pagina-descricao">Fatura que vence em {{ mes.rotulo }}. As compras contam como gasto no mês em que foram feitas; a conta só é descontada quando a fatura é paga.</p>
+    <h1 class="pagina-titulo">Faturas</h1>
+    <p class="pagina-descricao">Faturas que vencem em {{ mes.rotulo }}: quanto você gastou em cada cartão e o que falta pagar. Use as setas do topo para ver outros meses.</p>
   </div>
-  <button type="button" class="botao botao-primario" hx-get="/cartoes/novo" hx-target="#drawer-conteudo">{{ icone("plus") }}Novo cartão</button>
+  <button type="button" class="botao botao-secundario" hx-get="/cartoes/novo" hx-target="#drawer-conteudo">{{ icone("plus") }}Novo cartão</button>
 </header>
 
 <div id="lista" hx-disinherit="*" hx-get="{{ request.url }}" hx-trigger="atualizar from:body" hx-select="#lista" hx-swap="outerHTML" class="pilha">
@@ -28,92 +44,161 @@
   </section>
   {% endif %}
 
+  {#- Com mais de um cartão: o total de cada um lado a lado, para não precisar rolar a página. -#}
+  {% if paineis|length > 1 %}
+  <section class="card" aria-labelledby="resumo-titulo">
+    <header class="card-cabecalho">
+      <div>
+        <h2 class="card-titulo" id="resumo-titulo">Todos os cartões</h2>
+        <p class="card-subtitulo">Faturas que vencem em {{ mes.rotulo }}</p>
+      </div>
+    </header>
+    <div class="grade">
+      <div class="col-4">
+        <p class="kpi-rotulo">Total das faturas</p>
+        <p class="kpi-valor">{{ totais.total|brl }}</p>
+      </div>
+      <div class="col-4">
+        <p class="kpi-rotulo">Já pago</p>
+        <p class="kpi-valor">{{ totais.pago|brl }}</p>
+      </div>
+      <div class="col-4">
+        <p class="kpi-rotulo">Falta pagar</p>
+        <p class="kpi-valor">{{ totais.restante|brl }}</p>
+        <p class="kpi-rodape">
+          {%- if totais.proximo_vencimento %}<span>próximo vencimento: {{ totais.proximo_vencimento|data_br }}</span>
+          {%- else %}<span>nada em aberto</span>{% endif %}
+        </p>
+      </div>
+    </div>
+    <ul class="fatura-lista" aria-label="Fatura de cada cartão">
+      {% for painel in paineis %}
+      {%- set resumo = painel.resumo -%}
+      <li>
+        <a class="fatura-lista-item" href="#cartao-{{ painel.cartao.id }}">
+          <span class="marcador slot-{{ loop.index0 % 8 + 1 }}" aria-hidden="true"></span>
+          <span class="fatura-lista-nome">{{ painel.cartao.nome }}</span>
+          <span class="fatura-lista-situacao">{{ situacao(resumo) }}</span>
+          <span class="fatura-lista-venc texto-3">vence {{ resumo.fatura.data_vencimento.strftime("%d/%m") }}</span>
+          <span class="tabular fatura-lista-valor">{{ resumo.total|brl }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   {% for painel in paineis %}
   {%- set cartao = painel.cartao -%}
   {%- set resumo = painel.resumo -%}
   {%- set limite = painel.limite -%}
-  <section class="card pilha" aria-labelledby="cartao-{{ cartao.id }}">
+  {%- set usado = limite.limite - limite.disponivel -%}
+  {%- set pct_usado = ([usado * 100 // limite.limite, 100]|min if limite.limite > 0 else 0) -%}
+  <section class="card pilha" id="cartao-{{ cartao.id }}" aria-labelledby="titulo-cartao-{{ cartao.id }}">
     <header class="card-cabecalho" style="margin-bottom: 0">
       <div>
-        <h2 class="card-titulo" id="cartao-{{ cartao.id }}">
+        <h2 class="card-titulo cartao-titulo" id="titulo-cartao-{{ cartao.id }}">
+          <span class="marcador slot-{{ loop.index0 % 8 + 1 }}" aria-hidden="true"></span>
           <button type="button" class="link-linha" hx-get="/cartoes/{{ cartao.id }}/editar" hx-target="#drawer-conteudo"
                   aria-label="Editar {{ cartao.nome }}">{{ cartao.nome }}</button>
         </h2>
         <p class="card-subtitulo">Fecha dia {{ cartao.dia_fechamento }} · vence dia {{ cartao.dia_vencimento }} · paga pela {{ cartao.conta_pagamento.nome }}</p>
       </div>
+      {{ situacao(resumo) }}
     </header>
 
-    <div class="grade">
-      <div class="col-4">
+    {% for pendente in painel.em_aberto %}
+    <p class="aviso aviso-critico">
+      {{ icone("octagon-alert") }}
+      <span>A fatura de {{ pendente.fatura.referencia|mes_rotulo }} (vence {{ pendente.fatura.data_vencimento|data_br }}) ainda tem {{ pendente.restante|brl }} a pagar.
+        <a href="/cartoes?mes={{ pendente.fatura.referencia }}">Ver essa fatura</a></span>
+    </p>
+    {% endfor %}
+
+    <div class="fatura-topo">
+      <div>
         <p class="kpi-rotulo">Fatura de {{ mes.rotulo|lower }}</p>
         <p class="kpi-valor">{{ resumo.total|brl }}</p>
-        <p class="kpi-rodape">{{ situacao(resumo) }}<span>fecha {{ resumo.fatura.data_fechamento|data_br }} · vence {{ resumo.fatura.data_vencimento|data_br }}</span></p>
-      </div>
-      <div class="col-4">
-        <p class="kpi-rotulo">Falta pagar</p>
-        <p class="kpi-valor">{{ resumo.restante|brl }}</p>
         <p class="kpi-rodape">
-          {%- if resumo.pago %}<span>{{ resumo.pago|brl }} já pago</span>{% endif %}
-          {%- if resumo.creditos %}<span>{{ resumo.creditos|brl }} em créditos</span>{% endif %}
+          <span>{{ frase(resumo, hoje) }}</span>
         </p>
       </div>
-      <div class="col-4">
-        <p class="kpi-rotulo">Limite disponível</p>
-        <p class="kpi-valor">{{ limite.disponivel|brl }}</p>
-        <p class="kpi-rodape"><span>de {{ limite.limite|brl }} · {{ limite.faturas_abertas|brl }} em faturas · {{ limite.parcelas_futuras|brl }} em parcelas futuras</span></p>
+      <div class="fatura-acao">
+        {% if resumo.fatura.id and resumo.restante %}
+        <button type="button" class="botao botao-primario botao-grande" hx-get="/cartoes/faturas/{{ resumo.fatura.id }}/pagar" hx-target="#drawer-conteudo">
+          {{ icone("check") }}Pagar fatura · {{ resumo.restante|brl }}</button>
+        {% elif resumo.total and not resumo.restante %}
+        <span class="fatura-quitada">{{ icone("circle-check") }}Nada a pagar</span>
+        {% endif %}
+        <a class="botao botao-ghost botao-pequeno" href="/lancamentos?mes={{ mes }}&amp;origem=cartao-{{ cartao.id }}">Compras do mês{{ icone("chevron-right") }}</a>
       </div>
     </div>
 
-    <div class="linha">
-      {% if resumo.fatura.id and resumo.restante %}
-      <button type="button" class="botao botao-primario" hx-get="/cartoes/faturas/{{ resumo.fatura.id }}/pagar" hx-target="#drawer-conteudo">{{ icone("check") }}Pagar fatura</button>
-      {% endif %}
-      <a class="botao botao-secundario" href="/lancamentos?mes={{ mes }}&amp;origem=cartao-{{ cartao.id }}">Compras do mês</a>
+    {% if resumo.pago and resumo.total %}
+    {%- set pct_pago = ([resumo.pago * 100 // resumo.total, 100]|min) -%}
+    <div class="fatura-progresso">
+      <div class="barras-linha">
+        <span class="texto-2">{{ resumo.pago|brl }} já pago de {{ resumo.total|brl }}</span>
+        {%- if resumo.restante %}<span class="tabular texto-2">faltam {{ resumo.restante|brl }}</span>{% endif %}
+      </div>
+      <div class="barra" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct_pago }}"
+           aria-label="Quanto da fatura já foi paga"><span class="barra-preenchida estado-ok" style="width: {{ pct_pago }}%"></span></div>
     </div>
+    {% endif %}
+    {%- if resumo.creditos %}
+    <p class="texto-3">Já descontados {{ resumo.creditos|brl }} em estornos e créditos.</p>
+    {% endif %}
 
     {% if painel.compras %}
-    <div class="tabela-container">
-      <table class="tabela">
-        <caption class="sr-only">Compras na fatura de {{ mes.rotulo }}</caption>
-        <thead>
-          <tr><th scope="col">Data</th><th scope="col">Descrição</th><th scope="col" class="ocultar-celular">Categoria</th><th scope="col" class="num">Valor</th></tr>
-        </thead>
-        <tbody>
-          {% for item in painel.compras %}
-          <tr>
-            <td class="secundario">{{ item.data.strftime("%d/%m") }}</td>
-            <td>
-              <button type="button" class="link-linha" hx-get="/lancamentos/{{ item.id }}/editar" hx-target="#drawer-conteudo">{{ item.descricao }}</button>
-              {%- if item.parcela_total %}<span class="texto-3"> {{ item.parcela_n }}/{{ item.parcela_total }}</span>{% endif %}
-              {%- if item.retroativo %}<span class="texto-3"> · já paga</span>{% endif %}
-              {%- if item.recorrencia_id %}{{ icone("repeat", "icone-inline") }}<span class="sr-only"> (recorrente)</span>{% endif %}
-            </td>
-            <td class="ocultar-celular">{% if item.categoria %}{{ badge(item.categoria.nome_completo, slot=item.categoria.cor_slot) }}{% endif %}</td>
-            <td class="num">
-              <span class="valor">
-                {%- if item.tipo.value == "entrada" %}<span class="marcador cor-entrada" aria-hidden="true"></span>{{ item.valor_centavos|brl(sinal=True) }}
-                {%- else %}<span class="marcador cor-saida" aria-hidden="true"></span>{{ (-item.valor_centavos)|brl }}{% endif %}
-              </span>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div>
+      <h3 class="campo-rotulo fatura-subtitulo">
+        {{ painel.compras|length }} compra{{ "s" if painel.compras|length > 1 }} nesta fatura
+        <span class="texto-3">· de {{ painel.periodo[0].strftime("%d/%m") }} a {{ painel.periodo[1].strftime("%d/%m") }}</span>
+      </h3>
+      <div class="tabela-container">
+        <table class="tabela">
+          <caption class="sr-only">Compras na fatura de {{ mes.rotulo }}</caption>
+          <thead>
+            <tr><th scope="col">Data</th><th scope="col">Descrição</th><th scope="col" class="ocultar-celular">Categoria</th><th scope="col" class="num">Valor</th></tr>
+          </thead>
+          <tbody>
+            {% for item in painel.compras %}
+            <tr>
+              <td class="secundario">{{ item.data.strftime("%d/%m") }}</td>
+              <td>
+                <button type="button" class="link-linha" hx-get="/lancamentos/{{ item.id }}/editar" hx-target="#drawer-conteudo">{{ item.descricao }}</button>
+                {%- if item.parcela_total %}<span class="texto-3"> {{ item.parcela_n }}/{{ item.parcela_total }}</span>{% endif %}
+                {%- if item.retroativo %}<span class="texto-3"> · já paga</span>{% endif %}
+                {%- if item.recorrencia_id %}{{ icone("repeat", "icone-inline") }}<span class="sr-only"> (recorrente)</span>{% endif %}
+              </td>
+              <td class="ocultar-celular">{% if item.categoria %}{{ badge(item.categoria.nome_completo, slot=item.categoria.cor_slot) }}{% endif %}</td>
+              <td class="num">
+                <span class="valor">
+                  {%- if item.tipo.value == "entrada" %}<span class="marcador cor-entrada" aria-hidden="true"></span>{{ item.valor_centavos|brl(sinal=True) }}
+                  {%- else %}<span class="marcador cor-saida" aria-hidden="true"></span>{{ (-item.valor_centavos)|brl }}{% endif %}
+                </span>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </div>
     {% else %}
-      {{ estado_vazio("Nenhuma compra nesta fatura", "Lance uma saída com “Pagar com: cartão”. Ela entra na fatura pela data e pelo dia de fechamento.", "credit-card") }}
+      {{ estado_vazio("Nenhuma compra nesta fatura", "Lance uma saída com “Pagar com: cartão”. Ela entra na fatura pela data da compra e pelo dia de fechamento (compras de " ~ painel.periodo[0].strftime("%d/%m") ~ " a " ~ painel.periodo[1].strftime("%d/%m") ~ ").", "credit-card") }}
     {% endif %}
 
     {% if painel.pagamentos %}
     <div>
-      <h3 class="campo-rotulo" style="margin-bottom: 8px">Pagamentos desta fatura</h3>
+      <h3 class="campo-rotulo fatura-subtitulo">Pagamentos desta fatura</h3>
       <ul class="lista-categorias">
         {% for pagamento in painel.pagamentos %}
         <li>
           {{ icone("check") }}
           <span class="nome">
-            <button type="button" class="link-linha" hx-get="/cartoes/pagamentos/{{ pagamento.id }}/editar" hx-target="#drawer-conteudo">
-              {{ pagamento.data|data_br }} · {{ pagamento.conta.nome }}</button>
+            <button type="button" class="link-linha" hx-get="/cartoes/pagamentos/{{ pagamento.id }}/editar" hx-target="#drawer-conteudo"
+                    aria-label="Editar o pagamento de {{ pagamento.data|data_br }}">
+              {{ pagamento.data|data_br }} · da conta {{ pagamento.conta.nome }}</button>
           </span>
           <span class="tabular">{{ pagamento.valor_centavos|brl }}</span>
         </li>
@@ -122,9 +207,19 @@
     </div>
     {% endif %}
 
+    <div class="fatura-limite">
+      <div class="barras-linha">
+        <span class="texto-2">Limite disponível</span>
+        <span class="tabular">{{ limite.disponivel|brl }} <span class="texto-3">de {{ limite.limite|brl }}</span></span>
+      </div>
+      <div class="barra" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct_usado }}"
+           aria-label="Uso do limite de {{ cartao.nome }}"><span class="barra-preenchida estado-{{ 'critico' if pct_usado > 90 else ('atencao' if pct_usado > 70 else 'ok') }}" style="width: {{ pct_usado }}%"></span></div>
+      <p class="texto-3 cartao-uso-detalhe">{{ limite.faturas_abertas|brl }} em faturas a pagar · {{ limite.parcelas_futuras|brl }} em parcelas futuras</p>
+    </div>
+
     {% if painel.historico %}
     <details class="grafico-tabela">
-      <summary>{{ icone("table") }}Outras faturas</summary>
+      <summary>{{ icone("table") }}Outras faturas deste cartão</summary>
       <div class="tabela-container">
         <table class="tabela">
           <thead>

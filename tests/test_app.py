@@ -7,11 +7,12 @@ def test_saude(cliente):
 def test_pagina_inicial_e_css(cliente):
     resposta = cliente.get("/")
     assert resposta.status_code == 200
-    assert '<html lang="pt-BR">' in resposta.text
+    assert '<html lang="pt-BR" data-tema="escuro">' in resposta.text
 
     css = cliente.get("/static/css/tokens.css")
     assert css.status_code == 200
     assert "--bg:         #0a0a0a;" in css.text
+    assert ':root[data-tema="claro"]' in css.text  # o tema claro só troca os valores dos tokens
 
 
 def test_404_amigavel(cliente):

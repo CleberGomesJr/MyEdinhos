@@ -1,4 +1,8 @@
-"""Cartões de crédito, faturas e pagamentos (E2-15, E2-18, E2-19)."""
+"""Faturas dos cartões de crédito, cadastro dos cartões e pagamentos (E2-15, E2-18, E2-19).
+
+A tela se chama "Faturas" no menu, mas o endereço continua /cartoes (os formulários e os links
+de outras telas já apontam para ele).
+"""
 
 from typing import Annotated
 
@@ -59,18 +63,18 @@ def pagina(request: Request, sessao: Sessao):
     for cartao in cartoes.listar(sessao):
         fatura = _fatura_do_mes(sessao, cartao, mes)
         itens = cartoes.lancamentos_da_fatura(sessao, fatura) if fatura.id else []
-        historico = [
-            item
-            for item in cartoes.resumir(sessao, cartoes.faturas_do_cartao(sessao, cartao), dia)
-            if item.total or item.pago
-        ]
+        todas = cartoes.resumir(sessao, cartoes.faturas_do_cartao(sessao, cartao), dia)
+        historico = [item for item in todas if item.total or item.pago]
+        inicio, fim = cartoes.periodo_da_fatura(cartao, mes)
         paineis.append(
             {
                 "cartao": cartao,
                 "limite": cartoes.limite(sessao, cartao, dia),
                 "resumo": cartoes.resumo(sessao, fatura, dia),
+                "periodo": (inicio, fim),
                 "compras": [item for item in itens if not item.pagamento_de_fatura],
                 "pagamentos": [item for item in itens if item.pagamento_de_fatura],
+                "em_aberto": cartoes.em_aberto_fora_do_mes(todas, mes),
                 "historico": list(reversed(historico))[:12],
             }
         )
@@ -80,6 +84,8 @@ def pagina(request: Request, sessao: Sessao):
         "pages/cartoes.html",
         {
             "paineis": paineis,
+            "hoje": dia,
+            "totais": cartoes.totalizar([painel["resumo"] for painel in paineis]),
             "arquivados": [
                 c for c in cartoes.listar(sessao, incluir_arquivados=True) if not c.ativo
             ],
@@ -218,8 +224,12 @@ async def pagar(request: Request, sessao: Sessao, fatura_id: int):
     except ErroValidacao as erro:
         sessao.rollback()
         return _formulario_pagamento(request, sessao, fatura, None, dados, erro.erros, 422)
+    restante = cartoes.resumo(sessao, fatura, hoje()).restante
     sessao.commit()
-    return resposta_acao(f"Pagamento de {formatar_brl(pagamento.valor_centavos)} registrado.")
+    situacao = "Fatura quitada." if not restante else f"Ainda faltam {formatar_brl(restante)}."
+    return resposta_acao(
+        f"Pagamento de {formatar_brl(pagamento.valor_centavos)} registrado. {situacao}"
+    )
 
 
 @router.get("/pagamentos/{pagamento_id}/editar")

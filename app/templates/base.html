@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR"{% if sidebar_recolhida %} class="sidebar-recolhida"{% endif %}>
+<html lang="pt-BR" data-tema="{{ tema }}"{% if sidebar_recolhida %} class="sidebar-recolhida"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -74,6 +74,14 @@
           <button type="button" class="busca" id="abrir-paleta" aria-keyshortcuts="Control+K" aria-label="Buscar (Ctrl+K)">
             {{ icone("search") }}<span class="busca-texto">Buscar</span><kbd>Ctrl K</kbd>
           </button>
+          {#- Tema: mostra o ícone do tema para onde vai (sol no escuro, lua no claro). O JS troca o
+              data-tema, grava o cookie e atualiza o rótulo; os dois ícones ficam no HTML. -#}
+          <button type="button" class="botao botao-ghost botao-icone" id="alternar-tema"
+                  data-rotulo-claro="Mudar para o tema claro" data-rotulo-escuro="Mudar para o tema escuro"
+                  aria-label="{{ 'Mudar para o tema escuro' if tema == 'claro' else 'Mudar para o tema claro' }}"
+                  title="{{ 'Tema escuro' if tema == 'claro' else 'Tema claro' }}">
+            {{ icone("sun", "icone-tema-claro") }}{{ icone("moon", "icone-tema-escuro") }}
+          </button>
           <button type="button" class="botao botao-primario" data-atalho="novo" aria-keyshortcuts="N"
                   hx-get="/lancamentos/novo" hx-target="#drawer-conteudo" aria-label="Novo lançamento (N)">
             {{ icone("plus") }}<span class="botao-novo-texto">Novo</span>
@@ -112,7 +120,7 @@
     <ul class="paleta-lista" id="paleta-lista" role="listbox" aria-label="Páginas">
       {% for grupo in navegacao + (so_na_busca,) %}{% for item in grupo %}
       <li role="presentation">
-        <a class="nav-item" role="option" id="paleta-{{ item.icone }}" href="{{ item.href }}" data-busca="{{ item.rotulo }}">
+        <a class="nav-item" role="option" id="paleta-{{ item.icone }}" href="{{ item.href }}" data-busca="{{ item.rotulo }} {{ item.busca }}">
           {{ icone(item.icone) }}<span>{{ item.rotulo }}</span>
         </a>
       </li>

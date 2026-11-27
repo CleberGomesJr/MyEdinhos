@@ -9,14 +9,15 @@ class ItemNav:
     href: str
     icone: str
     usa_mes: bool = False  # mostra o seletor de mês na topbar
+    busca: str = ""  # outras palavras que levam a esta página na busca (Ctrl+K)
 
 
 GRUPOS: tuple[tuple[ItemNav, ...], ...] = (
     (
         ItemNav("Visão geral", "/", "layout-dashboard", usa_mes=True),
+        ItemNav("Faturas", "/cartoes", "credit-card", usa_mes=True, busca="cartões cartão fatura"),
         ItemNav("Lançamentos", "/lancamentos", "arrow-left-right", usa_mes=True),
         ItemNav("Contas", "/contas", "wallet", usa_mes=True),
-        ItemNav("Cartões", "/cartoes", "credit-card", usa_mes=True),
         ItemNav("Orçamento", "/orcamento", "target", usa_mes=True),
         ItemNav("Relatórios", "/relatorios", "table"),
         ItemNav("Categorias", "/categorias", "tags"),

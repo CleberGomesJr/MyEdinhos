@@ -19,7 +19,7 @@
   /* Ação primária = branco sobre preto, sem cor de marca */
   --accent:     #fafafa;
   --on-accent:  #0a0a0a;
-  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px #fafafa;
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 
   /* Forma e movimento */
   --radius-sm: 6px;  --radius: 10px;  --radius-lg: 14px;
@@ -63,4 +63,46 @@
   --sidebar-recolhida: 64px;
   --topbar: 56px;
   --conteudo-max: 1280px;
+}
+
+/* ───────── Tema claro ─────────
+   Mesma ideia do escuro: preto e branco nas superfícies, cor só nos dados. O tema vem do cookie
+   `tema` (app/web.py) em <html data-tema="claro">; sem cookie, vale o escuro acima.
+   Só valores mudam, nenhum token novo. Contraste conferido: textos ≥ 4,5:1 e marcas de dado
+   (barras, pontos) ≥ 3:1 sobre branco. Os tons de dado ficam um pouco mais escuros que no
+   escuro para continuarem legíveis em fundo claro. */
+:root[data-tema="claro"] {
+  color-scheme: light;
+
+  --bg:         #f5f5f4;
+  --surface-1:  #ffffff;
+  --surface-2:  #f0f0ee;
+  --surface-3:  #e6e6e3;
+  --border:     rgba(0,0,0,.10);
+  --border-strong: rgba(0,0,0,.20);
+
+  --text:       #0a0a0a;
+  --text-2:     #525252;
+  --text-3:     #6b6b6b;
+
+  --accent:     #0a0a0a;
+  --on-accent:  #fafafa;
+
+  --s1: #2b78d6;
+  --s2: #d0531a;
+  --s3: #0f7a56;
+  --s4: #b87800;
+  --s5: #c4416f;
+  --s6: #1a7f1a;
+  --s7: #7a6ee0;
+  --s8: #c23a3a;
+  --s-outros: #8c8c8c;
+
+  --ok:      #17803a;
+  --atencao: #a86a00;
+  --alerta:  #b8531f;
+  --critico: #b42323;
+
+  --grid:  rgba(0,0,0,.07);
+  --axis:  #d2d2ce;
 }

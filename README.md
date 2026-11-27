@@ -1,15 +1,15 @@
 # MyEdinhos
 
-Controle financeiro e de investimentos pessoal que roda **só no seu computador**. Feito em Python (FastAPI + SQLite), com interface web escura e minimalista aberta no navegador. Os dados ficam num único arquivo em `data/` e nunca saem da máquina; a internet só é usada para buscar cotações e índices (vão apenas os códigos dos ativos).
+Controle financeiro e de investimentos pessoal que roda **só no seu computador**. Feito em Python (FastAPI + SQLite), com interface web minimalista (escura, com opção de tema claro) aberta no navegador. Os dados ficam num único arquivo em `data/` e nunca saem da máquina; a internet só é usada para buscar cotações e índices (vão apenas os códigos dos ativos).
 
 ## Funções
 
 **Finanças do mês**
 
-- **Visão geral** — saldo, entradas, saídas, resultado e taxa de poupança do mês, com variação; gráficos de entradas × saídas (12 meses), despesas por categoria e evolução do saldo; contas a pagar nos próximos 7 dias e uso do limite dos cartões.
+- **Visão geral** — saldo, entradas, saídas, resultado e taxa de poupança do mês, com variação; gráficos de entradas × saídas (12 meses), despesas por categoria e evolução do saldo; contas a pagar nos próximos 7 dias e a fatura de cada cartão com o uso do limite. Sempre por competência (a compra conta no mês em que foi feita); a alternância caixa × competência fica em Relatórios.
 - **Lançamentos** — entradas, saídas e transferências, com pago/pendente, vencimento, atrasados, parcelamentos, recorrências (mensal, semanal, anual), filtros, exportação em CSV e **Desfazer** ao excluir; **importação de extrato** CSV/OFX do banco, com revisão e sem duplicar.
 - **Contas** — saldo de hoje e previsto do mês (já descontando faturas a vencer), conta marcável como reserva de emergência.
-- **Cartões** — cartões com limite, fechamento e vencimento; compras à vista, parceladas e assinaturas caem na fatura certa; pagamento total ou parcial, estornos e limite disponível.
+- **Faturas** (menu logo abaixo da Visão geral) — uma seção por cartão com o valor da fatura do mês, se está aberta, fechada, paga ou vencida, quanto já foi pago e quanto falta, o botão **Pagar fatura** (já preenchido com o que falta) e a lista de compras do período. Com mais de um cartão, um resumo no topo mostra quanto cada um gastou. Avisa de faturas de outros meses ainda em aberto. Compras à vista, parceladas e assinaturas caem na fatura certa; pagamento total ou parcial, estornos e limite disponível.
 - **Orçamento** — limite por categoria a partir de um mês, com estados dentro / perto / estourou.
 - **Relatórios** — resumo anual e mapa de calor categoria × mês; alternância entre regime de competência e de caixa.
 - **Categorias** — categorias e subcategorias com cor e ícone (já vem com um conjunto padrão).
@@ -31,7 +31,7 @@ Controle financeiro e de investimentos pessoal que roda **só no seu computador*
 
 **Outros**
 
-- **Configurações** — exportar e importar tudo (.zip), backups e informações dos dados.
+- **Configurações** — exportar e importar tudo (.zip), backups, reiniciar do zero e informações dos dados.
 - Backup automático do banco a cada início (guarda os 14 mais recentes), migrações automáticas e logs rotativos.
 - Atalhos de teclado (`N` novo lançamento, `←`/`→` troca o mês, `Ctrl+K` busca de páginas) e layout que funciona no celular.
 
@@ -88,6 +88,7 @@ Configuração opcional no `.env`: porta (`MYEDINHOS_PORTA`), pasta de dados (`M
 - **Backups automáticos**: `data/backups/AAAA-MM-DD_HHMM.db`, a cada início e antes de migrar; ficam os 14 mais recentes. Cópias com outro nome nessa pasta não são apagadas.
 - **Levar para fora do computador**: Configurações → **Exportar tudo** gera um `.zip` com o banco e uma planilha CSV por tabela. Guarde em lugar seguro: tem todos os seus dados financeiros.
 - **Restaurar**: Configurações → **Importar**, escolhendo o `.zip` exportado ou um `.db` da pasta de backups. O arquivo é conferido antes e o banco atual fica guardado como `antes-de-importar_*.db`. Sem abrir o app: feche-o, copie o backup por cima de `data/financas.db` e apague `financas.db-wal` e `financas.db-shm`, se existirem.
+- **Começar do zero** (padrão de fábrica): Configurações → **Reiniciar do zero** apaga todos os dados e deixa o app como numa instalação nova, só com as categorias padrão. O banco anterior fica guardado como `antes-de-reiniciar_*.db` e volta por **Importar**.
 - Logs: `data/logs/app.log` (rotativo).
 
 ## Segurança

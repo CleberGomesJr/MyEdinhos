@@ -54,7 +54,22 @@ def test_mes_invalido_e_ignorado(cliente):
 def test_sidebar_recolhida_pelo_cookie(cliente):
     assert 'class="sidebar-recolhida"' not in cliente.get("/").text
     cliente.cookies.set("sidebar", "recolhida")
-    assert '<html lang="pt-BR" class="sidebar-recolhida">' in cliente.get("/").text
+    assert (
+        '<html lang="pt-BR" data-tema="escuro" class="sidebar-recolhida">' in cliente.get("/").text
+    )
+
+
+def test_tema_vem_do_cookie_e_aceita_so_valores_conhecidos(cliente):
+    padrao = cliente.get("/").text
+    assert 'data-tema="escuro"' in padrao  # sem cookie: o escuro
+    assert 'id="alternar-tema"' in padrao and 'aria-label="Mudar para o tema claro"' in padrao
+
+    cliente.cookies.set("tema", "claro")
+    claro = cliente.get("/lancamentos").text  # vale em qualquer página
+    assert 'data-tema="claro"' in claro and 'aria-label="Mudar para o tema escuro"' in claro
+
+    cliente.cookies.set("tema", "<script>")  # valor estranho nunca chega ao HTML
+    assert 'data-tema="escuro"' in cliente.get("/").text
 
 
 def test_drawer_novo_lancamento_e_parcial(cliente):

@@ -354,3 +354,70 @@ def test_retroativa_valida_os_campos(sessao, cartao, campos, erro):
 def test_retroativo_marcado_sem_parcelar_e_ignorado(sessao, cartao):
     (compra,) = _comprar(sessao, cartao, "2026-11-01", retroativo=1, parcelas_pagas=3)
     assert not compra.retroativo
+
+
+# ───────── Tela Faturas: período, totais do mês e faturas esquecidas ─────────
+
+
+def test_periodo_da_fatura_segue_a_regra_do_dia_do_fechamento(cartao):
+    assert cartoes.periodo_da_fatura(cartao, OUTUBRO) == (date(2026, 9, 20), date(2026, 10, 19))
+    cartao.compra_no_fechamento = CompraNoFechamento.PROXIMA_FATURA
+    assert cartoes.periodo_da_fatura(cartao, OUTUBRO) == (date(2026, 9, 19), date(2026, 10, 18))
+
+
+def test_periodo_bate_com_a_fatura_em_que_a_compra_cai(cartao):
+    inicio, fim = cartoes.periodo_da_fatura(cartao, OUTUBRO)
+    assert cartoes.referencia_da_compra(cartao, inicio) == OUTUBRO
+    assert cartoes.referencia_da_compra(cartao, fim) == OUTUBRO
+    assert cartoes.referencia_da_compra(cartao, fim.replace(day=20)) == Competencia(2026, 11)
+
+
+def test_totais_somam_todos_os_cartoes_do_mes(sessao, conta, cartao):
+    outro = cartoes.salvar(
+        sessao,
+        {"nome": "Outro", "limite": "3.000,00", "dia_fechamento": "10", "dia_vencimento": "17",
+         "compra_no_fechamento": "fatura_atual", "conta_pagamento_id": str(conta.id)},
+    )  # fmt: skip
+    _comprar(sessao, cartao, "2026-10-01", "400,00")
+    _comprar(sessao, outro, "2026-10-02", "100,00")
+    faturas = [
+        cartoes.obter_fatura(sessao, cartao, OUTUBRO),
+        cartoes.obter_fatura(sessao, outro, OUTUBRO),
+    ]
+    cartoes.pagar(
+        sessao, faturas[1], {"valor": "100,00", "data": "2026-10-17", "conta_id": str(conta.id)}
+    )
+
+    totais = cartoes.totalizar(cartoes.resumir(sessao, faturas, date(2026, 10, 20)))
+    assert (totais.total, totais.pago, totais.restante) == (50000, 10000, 40000)
+    assert totais.proximo_vencimento == date(2026, 10, 26)  # só a que ainda está em aberto
+
+    quitadas = cartoes.totalizar(cartoes.resumir(sessao, faturas[1:], date(2026, 10, 20)))
+    assert (quitadas.restante, quitadas.proximo_vencimento) == (0, None)
+    assert cartoes.totalizar([]) == cartoes.TotaisDoMes(0, 0, 0, None)
+
+
+def test_pagar_a_mais_nao_infla_o_total_pago(sessao, conta, cartao):
+    _comprar(sessao, cartao, "2026-10-01", "100,00")
+    fatura = cartoes.obter_fatura(sessao, cartao, OUTUBRO)
+    cartoes.pagar(
+        sessao, fatura, {"valor": "150,00", "data": "2026-10-26", "conta_id": str(conta.id)}
+    )
+    totais = cartoes.totalizar(cartoes.resumir(sessao, [fatura], date(2026, 10, 27)))
+    assert (totais.total, totais.pago, totais.restante) == (10000, 10000, 0)
+
+
+def test_faturas_esquecidas_so_contam_fechadas_e_de_outros_meses(sessao, conta, cartao):
+    _comprar(sessao, cartao, "2026-08-10", "100,00")  # fatura de agosto: vence 26/08
+    _comprar(sessao, cartao, "2026-09-10", "200,00")  # setembro
+    _comprar(sessao, cartao, "2026-10-10", "300,00")  # outubro, ainda aberta em 15/10
+    faturas = cartoes.faturas_do_cartao(sessao, cartao)
+    cartoes.pagar(
+        sessao, faturas[1], {"valor": "200,00", "data": "2026-09-26", "conta_id": str(conta.id)}
+    )
+    resumos = cartoes.resumir(sessao, faturas, date(2026, 10, 15))
+
+    esquecidas = cartoes.em_aberto_fora_do_mes(resumos, OUTUBRO)
+    assert [item.fatura.referencia for item in esquecidas] == ["2026-08"]  # setembro está paga
+    # Vendo agosto, ela mesma não é "de outro mês"; a de outubro ainda não fechou.
+    assert cartoes.em_aberto_fora_do_mes(resumos, Competencia(2026, 8)) == []

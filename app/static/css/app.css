@@ -2096,3 +2096,125 @@ dialog::backdrop {
     max-width: none;
   }
 }
+
+/* ───────── Tema claro/escuro: botão da barra superior ───────── */
+/* Mostra o ícone do tema para onde o botão leva: sol no escuro, lua no claro. */
+:root[data-tema="claro"] .icone-tema-claro,
+:root:not([data-tema="claro"]) .icone-tema-escuro {
+  display: none;
+}
+
+/* ───────── Faturas (tela Faturas) ───────── */
+.cartao-titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.botao-grande {
+  height: 44px;
+  padding: 0 20px;
+  font-size: var(--fs-16);
+}
+
+/* Resumo de todos os cartões: uma linha por cartão. */
+.fatura-lista {
+  display: flex;
+  flex-direction: column;
+  margin-top: 16px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.fatura-lista li + li {
+  border-top: 1px solid var(--border);
+}
+
+.fatura-lista-item {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.fatura-lista-item:hover {
+  background: var(--surface-2);
+}
+
+.fatura-lista-nome {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fatura-lista-valor {
+  min-width: 110px;
+  font-weight: 600;
+  text-align: right;
+}
+
+/* Cabeçalho de cada fatura: o valor grande de um lado, a ação principal do outro. */
+.fatura-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.fatura-acao {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.fatura-quitada {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.fatura-quitada .icone {
+  color: var(--ok);
+}
+
+.fatura-subtitulo {
+  margin-bottom: 8px;
+}
+
+.fatura-progresso,
+.fatura-limite {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fatura-limite {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 720px) {
+  .fatura-acao {
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .fatura-lista-item {
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+  }
+
+  .fatura-lista-situacao,
+  .fatura-lista-venc {
+    display: none;
+  }
+}

@@ -15,6 +15,22 @@
     document.cookie = `sidebar=${recolhida ? "recolhida" : "aberta"}; path=/; max-age=31536000; samesite=lax`;
   });
 
+  /* ───────── Tema claro / escuro ───────── */
+  // O servidor já abre a página no tema do cookie `tema`; aqui só troca, grava e avisa os gráficos
+  // (que leem as cores uma vez, ao desenhar) pelo evento "tema-alterado".
+  const botaoTema = $("#alternar-tema");
+  botaoTema?.addEventListener("click", () => {
+    const novo = html.dataset.tema === "claro" ? "escuro" : "claro";
+    html.dataset.tema = novo;
+    document.cookie = `tema=${novo}; path=/; max-age=31536000; samesite=lax`;
+    botaoTema.setAttribute(
+      "aria-label",
+      novo === "claro" ? botaoTema.dataset.rotuloEscuro : botaoTema.dataset.rotuloClaro
+    );
+    botaoTema.title = novo === "claro" ? "Tema escuro" : "Tema claro";
+    document.dispatchEvent(new CustomEvent("tema-alterado", { detail: { tema: novo } }));
+  });
+
   const abrirMenu = $("#abrir-menu");
   const fecharMenu = () => {
     html.classList.remove("menu-aberto");

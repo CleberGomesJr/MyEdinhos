@@ -18,6 +18,8 @@ from app.navegacao import GRUPOS, SO_NA_BUSCA, item_ativo
 
 COOKIE_MES = "mes"
 COOKIE_SIDEBAR = "sidebar"
+COOKIE_TEMA = "tema"
+TEMAS = ("escuro", "claro")
 PASTA_ICONES = APP_DIR / "static" / "icons"
 _NOME_ICONE = re.compile(r"[a-z0-9-]+")
 
@@ -54,6 +56,15 @@ async def lembrar_mes(request: Request, call_next):
     if (visao := request.query_params.get("visao")) in ("caixa", "competencia"):
         resposta.set_cookie(COOKIE_VISAO, visao, httponly=True, samesite="lax")
     return resposta
+
+
+def tema_da_requisicao(request: Request) -> str:
+    """Tema da interface: cookie `tema` (gravado pelo botão da barra superior); padrão escuro.
+
+    Vem do servidor, e não só do JS, para a página já abrir no tema certo, sem piscar.
+    """
+    tema = request.cookies.get(COOKIE_TEMA)
+    return tema if tema in TEMAS else "escuro"
 
 
 def e_htmx(request: Request) -> bool:
@@ -145,6 +156,7 @@ def _contexto(request: Request) -> dict:
         "pagina_atual": item_ativo(request.url.path),
         "sidebar_recolhida": request.cookies.get(COOKIE_SIDEBAR) == "recolhida",
         "caixa": visao_caixa(request),
+        "tema": tema_da_requisicao(request),
         "modo_demo": request.app.state.settings.modo_demo,
     }
 
@@ -163,3 +175,6 @@ templates.env.filters["qtd"] = formatar_quantidade
 templates.env.filters["reais"] = lambda centavos: f"{centavos // 100:,}".replace(",", ".")
 templates.env.filters["data_br"] = _data_br
 templates.env.filters["hora_local"] = _hora_local
+templates.env.filters["mes_rotulo"] = lambda referencia: Competencia.de_texto(
+    referencia
+).rotulo.lower()

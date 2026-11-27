@@ -102,7 +102,19 @@ def test_telas(cliente, sessao, conta):
     assert "Mês a mês" in texto and "Gastos por categoria e mês" in texto
     assert "1.234" in texto and 'href="/relatorios?ano=2025"' in texto
 
-    caixa = cliente.get("/?visao=caixa&mes=2026-06")
+    # A escolha de base fica nos Relatórios (lembrada no cookie)...
+    caixa = cliente.get("/relatorios?ano=2026&visao=caixa")
     assert "por caixa" in caixa.text and caixa.cookies.get("visao") == "caixa"
-    assert "por caixa" in cliente.get("/relatorios?ano=2026").text  # lembrado no cookie
-    assert "por competência" in cliente.get("/?visao=competencia").text
+    assert "por caixa" in cliente.get("/relatorios?ano=2026").text
+    assert "por competência" in cliente.get("/relatorios?ano=2026&visao=competencia").text
+
+
+def test_visao_geral_nao_tem_alternador_e_ignora_o_cookie_de_caixa(cliente, sessao, conta):
+    # ...e a Visão geral é sempre por competência, sem o alternador (mesmo com o cookie de caixa).
+    _lancar(sessao, conta, "saida", "1.234,00", "2026-06-10")
+    sessao.commit()
+    cliente.cookies.set("visao", "caixa")
+    texto = cliente.get("/?mes=2026-06").text
+    assert "Base dos resumos" not in texto and "?visao=" not in texto
+    assert "as compras no cartão contam no mês em que foram feitas" in texto
+    assert "1.234,00" in texto

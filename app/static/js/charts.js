@@ -136,6 +136,15 @@
     aplicarTema();
     iniciar();
     document.addEventListener("htmx:load", (evento) => iniciar(evento.detail.elt));
+    // Troca de tema (botão da barra superior): o Chart.js leu as cores ao desenhar, então
+    // recria cada gráfico com os tokens do tema novo.
+    document.addEventListener("tema-alterado", () => {
+      aplicarTema();
+      document.querySelectorAll("canvas[data-grafico]").forEach((canvas) => {
+        Chart.getChart(canvas)?.destroy();
+      });
+      iniciar();
+    });
   });
 
   window.Graficos = { cor, formatar, criar, iniciar };

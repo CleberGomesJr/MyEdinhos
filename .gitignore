@@ -1,4 +1,4 @@
-# Dados pessoais e segredos — nunca versionar
+# Dados
 data/
 .env
 
@@ -9,7 +9,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Documentação e backlog (vault do Obsidian): ficam só neste computador
+# Documentação
 MyEdinhos/
 .obsidian/
 
@@ -17,6 +17,6 @@ MyEdinhos/
 .coverage
 tests/e2e/referencias/.resultado/
 
-# Instruções locais do assistente (não versionar)
+# Claudio
 CLAUDE.md
 .claude/

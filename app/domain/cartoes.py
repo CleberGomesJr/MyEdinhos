@@ -12,7 +12,7 @@ vencimento no 26, compras de 20/09 a 19/10 vão para a fatura que vence em 26/10
 import calendar
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
 
 from sqlalchemy import case, func, select
@@ -55,6 +55,19 @@ def datas_da_fatura(cartao: Cartao, referencia: Competencia) -> tuple[date, date
     """(fechamento, vencimento) da fatura que vence em `referencia`."""
     mes_fechamento = referencia.anterior() if _vence_no_mes_seguinte(cartao) else referencia
     return _dia(mes_fechamento, cartao.dia_fechamento), _dia(referencia, cartao.dia_vencimento)
+
+
+def periodo_da_fatura(cartao: Cartao, referencia: Competencia) -> tuple[date, date]:
+    """Primeiro e último dia das compras que entram na fatura que vence em `referencia`.
+
+    Segue `referencia_da_compra`: com a regra "fatura atual", a compra feita no dia do fechamento
+    ainda entra nela (20/09 a 19/10); com "próxima fatura", entra na seguinte (19/09 a 18/10).
+    """
+    fechamento = datas_da_fatura(cartao, referencia)[0]
+    fechamento_anterior = datas_da_fatura(cartao, referencia.anterior())[0]
+    if cartao.compra_no_fechamento == CompraNoFechamento.FATURA_ATUAL:
+        return fechamento_anterior + timedelta(days=1), fechamento
+    return fechamento_anterior, fechamento - timedelta(days=1)
 
 
 def obter_fatura(sessao: Session, cartao: Cartao, referencia: Competencia) -> Fatura:
@@ -167,6 +180,41 @@ def resumir(sessao: Session, faturas: list[Fatura], hoje: date) -> list[Resumo]:
 
 def resumo(sessao: Session, fatura: Fatura, hoje: date) -> Resumo:
     return resumir(sessao, [fatura], hoje)[0]
+
+
+@dataclass(frozen=True)
+class TotaisDoMes:
+    """Soma das faturas de um mês de vencimento, em todos os cartões (tela Faturas)."""
+
+    total: int
+    pago: int
+    restante: int
+    proximo_vencimento: date | None  # a fatura ainda em aberto que vence primeiro
+
+
+def totalizar(resumos: list[Resumo]) -> TotaisDoMes:
+    pendentes = [item for item in resumos if item.restante]
+    return TotaisDoMes(
+        total=sum(item.total for item in resumos),
+        # Pago nunca passa do total da fatura (pagar a mais não vira "crédito" aqui).
+        pago=sum(min(item.pago, max(item.total, 0)) for item in resumos),
+        restante=sum(item.restante for item in pendentes),
+        proximo_vencimento=min((item.fatura.data_vencimento for item in pendentes), default=None),
+    )
+
+
+def em_aberto_fora_do_mes(resumos: list[Resumo], referencia: Competencia) -> list[Resumo]:
+    """Faturas já fechadas, ainda com saldo a pagar, de outros meses que não o exibido.
+
+    A tela mostra um mês por vez; isto evita que uma fatura vencida passe despercebida.
+    """
+    return [
+        item
+        for item in resumos
+        if item.restante
+        and item.situacao in (Situacao.FECHADA, Situacao.VENCIDA)
+        and item.fatura.referencia != str(referencia)
+    ]
 
 
 def faturas_do_cartao(sessao: Session, cartao: Cartao) -> list[Fatura]:
